@@ -30,6 +30,7 @@ from netwatch.core.alerts import AlertManager
 from netwatch.core.config import Settings
 from netwatch.core.engine import MonitorTarget, MonitoringEngine, ProbeKind, ProbeResult
 from netwatch.core.export import export_history
+from netwatch.core.models import ProbeSample
 from netwatch.core.statistics import TargetStatistics
 from netwatch.core.storage import HistoryStore
 from netwatch.network.interfaces import default_interface_name, interface_counters
@@ -171,6 +172,7 @@ class MainWindow(QMainWindow):
         self.bridge = MonitorBridge()
         self.bridge.result_ready.connect(self.update_multi_result)
         self.multi_targets: dict[str, MonitorTarget] = {}
+        self.multi_stats: dict[str, TargetStatistics] = {}
         self.settings = Settings()
         self.history_store: HistoryStore | None = None
         try:
@@ -261,6 +263,7 @@ class MainWindow(QMainWindow):
         control_box.addLayout(multi_row)
         self.multi_target_list = QListWidget()
         self.multi_target_list.setMaximumHeight(100)
+        self.multi_target_list.currentItemChanged.connect(self.select_multi_target)
         self.multi_target_list.currentItemChanged.connect(self.select_multi_target)
         control_box.addWidget(self.multi_target_list)
         multi_actions = QHBoxLayout()
@@ -473,6 +476,36 @@ class MainWindow(QMainWindow):
                 self.history_status.setText(f'{count:,} saved samples for {target.address} · stored locally')
             except (OSError, sqlite3.Error, ValueError):
                 self.history_status.setText('Could not read saved history.')
+    def select_multi_target(self, current, previous=None) -> None:
+        del previous
+        if current is None:
+            return
+        target_id = current.data(Qt.ItemDataRole.UserRole)
+        target = self.multi_targets.get(target_id)
+        if target is None:
+            return
+        self.current_target_id = target_id
+        self.hero_target.setText(target.address)
+        self.export_button.setEnabled(self.history_store is not None)
+        self.multi_pause_button.setText('Pause selected' if target.enabled else 'Resume selected')
+        if self.history_store is not None:
+            try:
+                count = len(self.history_store.history(target_id, limit=100_000))
+                self.history_status.setText(f'{count:,} saved samples for {target.address} · stored locally')
+            except (OSError, sqlite3.Error, ValueError):
+                self.history_status.setText('Could not read saved history.')
+        self.graph.values.clear()
+        self.graph.update()
+        self._refresh_multi_metrics(target_id)
+
+    def _refresh_multi_metrics(self, target_id: str) -> None:
+        stats = self.multi_stats.get(target_id)
+        if stats is None:
+            return
+        snapshot = stats.snapshot()
+        self.cards['loss'].set_value(f'{snapshot.loss_percent:.1f}%', 'rolling sample window')
+        self.cards['received'].set_value(f'{snapshot.received} / {snapshot.sent}', 'successful / total probes')
+        self.cards['jitter'].set_value(f'{snapshot.jitter_ms:.1f} ms' if snapshot.jitter_ms is not None else '—', 'smoothed RTT variation')
     def toggle_multi_target(self) -> None:
         item = self.multi_target_list.currentItem()
         if item is None:
@@ -498,6 +531,7 @@ class MainWindow(QMainWindow):
         target_id = item.data(Qt.ItemDataRole.UserRole)
         self.engine.remove(target_id)
         self.multi_targets.pop(target_id, None)
+        self.multi_stats.pop(target_id, None)
         self.multi_target_list.takeItem(self.multi_target_list.row(item))
         if self.multi_target_list.count() == 0:
             self.current_target_id = None
@@ -508,6 +542,8 @@ class MainWindow(QMainWindow):
     def update_multi_result(self, result: ProbeResult) -> None:
         if result.target_id not in self.multi_targets:
             return
+        stats = self.multi_stats[result.target_id]
+        stats.add(ProbeSample(result.target, result.timestamp, result.latency_ms if result.success else None, result.error))
         try:
             if self.history_store is not None:
                 self.history_store.add_sample(result)
@@ -522,6 +558,12 @@ class MainWindow(QMainWindow):
                 state = 'UP' if result.success else 'DOWN'
                 item.setText(f'{target.kind.value.upper()} · {target.address} · {state}')
                 break
+        if result.target_id == self.current_target_id:
+            self.cards['latency'].set_value(f'{result.latency_ms:.1f} ms' if result.latency_ms is not None else 'TIMEOUT', f'{result.kind.value.upper()} response' if result.success else 'No response')
+            self._refresh_multi_metrics(result.target_id)
+            self.graph.add_sample(result.latency_ms if result.success else None)
+            self.status.setText('●  TARGET RESPONDING' if result.success else '●  NO RESPONSE')
+            self.live.setText('LIVE' if result.success else 'CHECK')
         if result.success:
             self.status_detail.setText(f'{result.target} responded in {result.latency_ms:.1f} ms')
         else:
