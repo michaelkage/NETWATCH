@@ -24,17 +24,17 @@ For pull requests and branch builds, download the files from the workflow's **Ar
 
 **macOS / Linux (Bash or Zsh):**
 ```sh
-curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/feat/cross-platform-foundation/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/michaelkage/NETWATCH/feat/cross-platform-foundation/install.ps1 | iex
+irm https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install.ps1 | iex
 ```
 
-The installer bootstraps [uv](https://docs.astral.sh/uv/) if needed, then installs NETWATCH and its Python dependencies in an isolated tool environment. Python does not need to be preinstalled. Launch from a terminal with `netwatch`.
+The installer bootstraps [uv](https://docs.astral.sh/uv/) if needed, then installs NETWATCH and its Python dependencies in an isolated tool environment. Python does not need to be preinstalled. On Windows, the installer also adds the `uv` tool executable directory to your user PATH. Launch from a new terminal with `netwatch`.
 
-These bootstrap links currently track the open foundation branch. Once the pull request is merged, the links can move to `main` for the permanent installation channel.
+The installers track `main`, so fresh installations always use the current stable source.
 
 ## Development
 

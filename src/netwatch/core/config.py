@@ -19,6 +19,8 @@ DEFAULTS: dict[str, Any] = {
     "start_minimized": False,
     "default_target": "4.2.2.2",
     "selected_interface": None,
+    "check_for_updates": True,
+    "last_update_check": 0.0,
 }
 
 
@@ -85,9 +87,12 @@ class Settings:
         theme = self.values.get("theme")
         if not isinstance(theme, str) or theme not in {"dark", "light", "system"}:
             self.values["theme"] = DEFAULTS["theme"]
-        for key in ("minimize_to_tray", "start_minimized"):
+        for key in ("minimize_to_tray", "start_minimized", "check_for_updates"):
             if not isinstance(self.values.get(key), bool):
                 self.values[key] = DEFAULTS[key]
+        self.values["last_update_check"] = self._number(
+            self.values.get("last_update_check"), DEFAULTS["last_update_check"], 0.0, 4102444800.0
+        )
         target = self.values.get("default_target")
         if not isinstance(target, str) or not target.strip():
             self.values["default_target"] = DEFAULTS["default_target"]

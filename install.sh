@@ -6,5 +6,6 @@ if ! command -v uv >/dev/null 2>&1; then
   export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 fi
 echo "Installing NETWATCH…"
-uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@feat/cross-platform-foundation" netwatch-monitor
+uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@main" netwatch-monitor
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 echo "Installed. Launch with: netwatch"

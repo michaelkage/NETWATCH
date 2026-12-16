@@ -5,5 +5,24 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
 }
 Write-Host "Installing NETWATCH…"
-uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@feat/cross-platform-foundation" netwatch-monitor
-Write-Host "Installed. Open a new terminal and launch with: netwatch"
+uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@main" netwatch-monitor
+
+$netwatchBin = (uv tool dir --bin).Trim()
+if (Test-Path $netwatchBin) {
+    if (($env:Path -split ";") -notcontains $netwatchBin) {
+        $env:Path = "$netwatchBin;$env:Path"
+    }
+
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $userEntries = @($userPath -split ";" | Where-Object { $_ })
+    if ($userEntries -notcontains $netwatchBin) {
+        $updatedUserPath = (@($userEntries) + $netwatchBin) -join ";"
+        [Environment]::SetEnvironmentVariable("Path", $updatedUserPath, "User")
+    }
+}
+
+if (-not (Get-Command netwatch -ErrorAction SilentlyContinue)) {
+    Write-Warning "NETWATCH installed, but its executable was not found on PATH. Open a new terminal or run: uv tool update-shell"
+} else {
+    Write-Host "Installed. Launch with: netwatch"
+}
