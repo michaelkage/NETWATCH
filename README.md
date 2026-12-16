@@ -16,7 +16,7 @@ irm https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install.ps1 | ie
 
 The installer bootstraps [uv](https://docs.astral.sh/uv/) if needed, then installs NETWATCH and its Python dependencies in an isolated tool environment. Python does not need to be preinstalled. Launch from a terminal with `netwatch`.
 
-These commands track the latest `main` branch. Until PR #1 is merged, the installer commands will not yet be available at those URLs.
+The install commands currently track the foundation branch. After it is merged, change the installer ref to `main` for the permanent release channel.
 
 ## Development
 

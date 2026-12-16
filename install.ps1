@@ -5,5 +5,5 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
 }
 Write-Host "Installing NETWATCH…"
-uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@main" netwatch-monitor
+uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@feat/cross-platform-foundation" netwatch-monitor
 Write-Host "Installed. Open a new terminal and launch with: netwatch"
