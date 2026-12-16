@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import psutil
 
@@ -9,7 +9,7 @@ from netwatch.ui.window import MonitorWorker
 def sample(target):
     return ProbeSample(
         target=target,
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
         latency_ms=12.0,
     )
 
