@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from icmplib import ping
 
@@ -7,7 +7,7 @@ from netwatch.core.models import ProbeSample
 
 def probe_once(target: str, timeout: float = 1.5) -> ProbeSample:
     """Probe without requiring administrator/root privileges."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     try:
         host = ping(target, count=1, timeout=timeout, privileged=False)
         latency = float(host.avg_rtt) if host.is_alive else None

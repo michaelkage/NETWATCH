@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
 
 from netwatch.core.statistics import TargetStatistics
 from netwatch.network.interfaces import default_interface_name, interface_counters
-from netwatch.network.probe import probe_once
 from netwatch.network.native_ping import open_native_ping
+from netwatch.network.probe import probe_once
 
 
 class MonitorWorker(QThread):
