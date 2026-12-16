@@ -41,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             platform: linux-x64
           - os: windows-latest
             platform: windows-x64
@@ -60,6 +60,40 @@ jobs:
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - run: python -m pip install -e ".[dev]"
       - run: pyinstaller --noconfirm --clean --windowed --name Netwatch --paths src run_netwatch.py
+      - name: Smoke-test packaged application
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          if sys.platform == "win32":
+              executable = Path("dist/Netwatch/Netwatch.exe")
+          elif sys.platform == "darwin":
+              executable = Path("dist/Netwatch.app/Contents/MacOS/Netwatch")
+          else:
+              executable = Path("dist/Netwatch/Netwatch")
+
+          if not executable.is_file():
+              raise SystemExit(f"Packaged executable missing: {executable}")
+
+          env = os.environ.copy()
+          try:
+              result = subprocess.run(
+                  [str(executable)], env=env, capture_output=True, text=True, timeout=10
+              )
+          except subprocess.TimeoutExpired:
+              print("PASS: GUI process stayed alive for 10 seconds.")
+          else:
+              print(result.stdout)
+              print(result.stderr, file=sys.stderr)
+              raise SystemExit(
+                  f"GUI process exited before timeout with code {result.returncode}"
+              )
+          PY
       - name: Archive Windows application
         if: runner.os == 'Windows'
         shell: pwsh
