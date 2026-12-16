@@ -124,7 +124,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $compiler = Get-ChildItem (Join-Path $env:ProgramFiles(x86) "Inno Setup*") -Filter "ISCC.exe" -Recurse | Select-Object -First 1
+          $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $compiler = Get-ChildItem (Join-Path $programFilesX86 "Inno Setup*") -Filter "ISCC.exe" -Recurse | Select-Object -First 1
           if (-not $compiler) { throw "Inno Setup compiler was not found under Program Files (x86)" }
           & $compiler.FullName "/DMyAppVersion=$env:NETWATCH_VERSION" packaging/windows/netwatch.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
