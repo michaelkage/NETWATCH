@@ -1,6 +1,6 @@
 import math
 
-from PySide6.QtCore import Qt, QRectF, QTimer, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -75,7 +75,6 @@ class OrbitControl(QWidget):
         center, radius, positions = self._geometry()
         cx, cy = center.x(), center.y()
         active = QColor("#00e69a")
-        muted = QColor("#526b5d")
 
         # Quiet instrument-panel rings; the moving sweep is the only idle-free animation.
         painter.setBrush(Qt.BrushStyle.NoBrush)
