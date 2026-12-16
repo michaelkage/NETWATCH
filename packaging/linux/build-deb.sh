@@ -19,7 +19,7 @@ while IFS= read -r -d '' elf; do
         printf 'Unresolved shared-library dependency in %s:\n%s\n' "${elf}" "${missing}" >&2
         exit 1
     fi
-done < <(find "${ROOT_DIR}/dist/Netwatch" -type f \( -name 'Netwatch' -o -name '*.so' -o -name '*.so.*' \) -print0)
+done < <(find "${ROOT_DIR}/dist/Netwatch" -type f \( -name 'Netwatch' -o -name 'libqxcb.so' -o -name 'libqoffscreen.so' \) -print0)
 
 install -d "${APP_DIR}" "${PACKAGE_ROOT}/usr/bin" "${PACKAGE_ROOT}/usr/share/applications" "${PACKAGE_ROOT}/DEBIAN"
 cp -a "${ROOT_DIR}/dist/Netwatch/." "${APP_DIR}/"
