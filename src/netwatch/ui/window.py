@@ -346,6 +346,7 @@ class MainWindow(QMainWindow):
     def update_sample(self, sample) -> None:
         self.stats.add(sample)
         result = self.stats.snapshot()
+        alert_message: str | None = None
         if self.current_target_id is not None and self.history_store is not None:
             persisted = ProbeResult(
                 self.current_target_id,
@@ -367,7 +368,7 @@ class MainWindow(QMainWindow):
                     self.history_store.add_event(
                         alert.severity, alert.category, alert.message, alert.target_id
                     )
-                    self.status_detail.setText(alert.message)
+                    alert_message = alert.message
             except (OSError, sqlite3.Error, ValueError) as exc:
                 self.history_status.setText(f"Local history unavailable: {exc}")
         self.cards["latency"].set_value(f"{sample.latency_ms:.1f} ms" if sample.latency_ms is not None else "TIMEOUT",
@@ -378,7 +379,9 @@ class MainWindow(QMainWindow):
         self.cards["received"].set_value(f"{result.received} / {result.sent}", "received / sent")
         self.graph.add_sample(sample.latency_ms)
         self.status.setText("●  TARGET RESPONDING" if sample.reachable else "●  NO ICMP RESPONSE")
-        self.status_detail.setText(sample.error or "Latest probe received successfully.")
+        self.status_detail.setText(
+            alert_message or sample.error or "Latest probe received successfully."
+        )
         self.live.setText("LIVE" if sample.reachable else "CHECK")
 
     def update_traffic(self, download: float, upload: float) -> None:
