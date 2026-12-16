@@ -161,15 +161,23 @@ class MainWindow(QMainWindow):
         self.stats = TargetStatistics()
         self.worker: MonitorWorker | None = None
         self.settings = Settings()
-        self.history_store = HistoryStore(self.settings.path.parent / "history.sqlite3")
+        self.history_store: HistoryStore | None = None
+        try:
+            self.history_store = HistoryStore(self.settings.path.parent / "history.sqlite3")
+        except (OSError, sqlite3.Error):
+            pass
         self.alerts = AlertManager()
         self.current_target_id: str | None = None
         self.history_count = 0
         self._build_ui()
-        try:
-            self.history_store.prune(int(self.settings.get("history_retention_days")))
-        except (OSError, sqlite3.Error, ValueError):
-            self.status_detail.setText("History retention cleanup could not be completed.")
+        if self.history_store is None:
+            self.history_status.setText("Local history is unavailable; live monitoring remains usable.")
+            self.status_detail.setText("Could not open the local history database.")
+        else:
+            try:
+                self.history_store.prune(int(self.settings.get("history_retention_days")))
+            except (OSError, sqlite3.Error, ValueError):
+                self.status_detail.setText("History retention cleanup could not be completed.")
 
     def panel(self, title: str) -> tuple[QFrame, QVBoxLayout]:
         frame = QFrame()
@@ -307,11 +315,22 @@ class MainWindow(QMainWindow):
         ).hex
         self.history_count = 0
         self.export_button.setEnabled(True)
-        self.settings.set("default_target", target)
-        self.history_count = len(self.history_store.history(self.current_target_id, limit=100_000))
-        self.history_status.setText(
-            f"{self.history_count:,} saved samples for {target} · stored locally"
-        )
+        try:
+            self.settings.set("default_target", target)
+        except (OSError, ValueError):
+            self.status_detail.setText("Could not save the default target; monitoring will continue.")
+        if self.history_store is not None:
+            try:
+                self.history_count = len(
+                    self.history_store.history(self.current_target_id, limit=100_000)
+                )
+                self.history_status.setText(
+                    f"{self.history_count:,} saved samples for {target} · stored locally"
+                )
+            except (OSError, sqlite3.Error, ValueError):
+                self.history_status.setText("Could not read saved history; live monitoring continues.")
+        else:
+            self.history_status.setText("Local history is unavailable; live monitoring continues.")
         self.graph.values.clear()
         self.graph.update()
         self.hero_target.setText(target)
@@ -327,7 +346,7 @@ class MainWindow(QMainWindow):
     def update_sample(self, sample) -> None:
         self.stats.add(sample)
         result = self.stats.snapshot()
-        if self.current_target_id is not None:
+        if self.current_target_id is not None and self.history_store is not None:
             persisted = ProbeResult(
                 self.current_target_id,
                 sample.target,
@@ -367,8 +386,8 @@ class MainWindow(QMainWindow):
         self.cards["upload"].set_value(f"{upload / 1024:.1f} KB/s", "interface byte counters")
 
     def export_current_history(self) -> None:
-        if not self.current_target_id:
-            self.status_detail.setText("Start monitoring a target before exporting history.")
+        if not self.current_target_id or self.history_store is None:
+            self.status_detail.setText("History is unavailable or no target has been monitored.")
             return
         destination, selected_filter = QFileDialog.getSaveFileName(
             self,
@@ -394,5 +413,7 @@ class MainWindow(QMainWindow):
             if not self.worker.wait(3000):
                 event.ignore()
                 return
-        self.history_store.close()
+        if self.history_store is not None:
+            self.history_store.close()
+            self.history_store = None
         event.accept()
