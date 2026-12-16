@@ -3,6 +3,7 @@ import threading
 import time
 from collections import deque
 
+import psutil
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -37,16 +38,37 @@ class MonitorWorker(QThread):
         self._stop_event.set()
 
     def run(self) -> None:
-        interface = default_interface_name()
-        previous = interface_counters(interface)
+        # Interface discovery and counters are best-effort telemetry. They must
+        # never prevent ICMP probes from running when an adapter is unavailable.
+        interface = None
+        previous = None
         previous_time = time.monotonic()
+        try:
+            interface = default_interface_name()
+            previous = interface_counters(interface)
+        except (OSError, psutil.Error):
+            pass
+
         while not self._stop_event.is_set():
             started = time.monotonic()
             self.sample_ready.emit(probe_once(self.target))
-            current, now = interface_counters(interface), time.monotonic()
-            elapsed = max(now - previous_time, 0.001)
-            self.traffic_ready.emit(max(0, current[0] - previous[0]) / elapsed, max(0, current[1] - previous[1]) / elapsed)
-            previous, previous_time = current, now
+
+            try:
+                if interface is None:
+                    interface = default_interface_name()
+                current = interface_counters(interface)
+                now = time.monotonic()
+                if previous is not None:
+                    elapsed = max(now - previous_time, 0.001)
+                    download = max(0, current[0] - previous[0]) / elapsed
+                    upload = max(0, current[1] - previous[1]) / elapsed
+                    self.traffic_ready.emit(download, upload)
+                previous, previous_time = current, now
+            except (OSError, psutil.Error):
+                # Retry discovery/counter collection on the next interval.
+                interface = None
+                previous = None
+
             self._stop_event.wait(max(0.0, self.interval - (time.monotonic() - started)))
 
 
