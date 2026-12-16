@@ -1,6 +1,7 @@
 """Cross-platform network diagnostics using bounded, argument-safe OS commands."""
 from __future__ import annotations
 
+import math
 import platform
 import queue
 import shutil
@@ -23,8 +24,14 @@ class DiagnosticResult:
 def resolve_dns(hostname: str, timeout: float = 3.0) -> DiagnosticResult:
     if not isinstance(hostname, str) or not hostname.strip() or any(ch.isspace() for ch in hostname):
         raise ValueError("Enter a valid hostname.")
-    if timeout <= 0:
-        raise ValueError("DNS timeout must be positive.")
+    if isinstance(timeout, bool):
+        raise ValueError("DNS timeout must be a finite positive number.")
+    try:
+        timeout = float(timeout)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("DNS timeout must be a finite positive number.") from exc
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("DNS timeout must be a finite positive number.")
 
     started = time.perf_counter()
     completed: queue.Queue[tuple[list[str] | None, OSError | None]] = queue.Queue(maxsize=1)
