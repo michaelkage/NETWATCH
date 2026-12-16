@@ -30,7 +30,7 @@ def open_native_ping(target: str) -> None:
     if system == "Windows":
         subprocess.Popen(
             ["cmd.exe", "/k", "ping", "-t", host],
-            creationflags=subprocess.CREATE_NEW_CONSOLE,
+            creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
         )
         return
 
