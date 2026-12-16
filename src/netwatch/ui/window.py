@@ -347,6 +347,11 @@ class MainWindow(QMainWindow):
             self.status.setText("●  PAUSED")
             self.live.setText("PAUSED")
             return
+        if self.multi_targets:
+            self.status_detail.setText(
+                "Pause or remove multi-target sessions before starting the quick ICMP monitor."
+            )
+            return
         target = self.target_input.text().strip()
         if not target:
             self.status_detail.setText("Enter a hostname or IP address first.")
@@ -430,6 +435,11 @@ class MainWindow(QMainWindow):
         self.live.setText("LIVE" if sample.reachable else "CHECK")
 
     def add_multi_target(self) -> None:
+        if self.worker and self.worker.isRunning():
+            self.status_detail.setText(
+                "Stop the quick ICMP monitor before adding multi-target sessions."
+            )
+            return
         address = self.multi_target_input.text().strip()
         if not address:
             self.status_detail.setText('Enter an additional target first.')
@@ -571,12 +581,17 @@ class MainWindow(QMainWindow):
             self.graph.add_sample(result.latency_ms if result.success else None)
             self.status.setText('●  TARGET RESPONDING' if result.success else '●  NO RESPONSE')
             self.live.setText('LIVE' if result.success else 'CHECK')
-        if alert_message:
-            self.status_detail.setText(alert_message)
-        elif result.success:
-            self.status_detail.setText(f'{result.target} responded in {result.latency_ms:.1f} ms')
-        else:
-            self.status_detail.setText(f'{result.target}: {result.error or "No response"}')
+        if result.target_id == self.current_target_id:
+            if alert_message:
+                self.status_detail.setText(alert_message)
+            elif result.success:
+                self.status_detail.setText(
+                    f'{result.target} responded in {result.latency_ms:.1f} ms'
+                )
+            else:
+                self.status_detail.setText(
+                    f'{result.target}: {result.error or "No response"}'
+                )
 
     def update_traffic(self, download: float, upload: float) -> None:
         if self._closing:
