@@ -7,7 +7,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 Write-Host "Installing NETWATCH…"
 uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@main" netwatch-monitor
 
-$netwatchBin = Join-Path $env:USERPROFILE ".local\\bin"
+$netwatchBin = (uv tool dir --bin).Trim()
 if (Test-Path $netwatchBin) {
     if (($env:Path -split ";") -notcontains $netwatchBin) {
         $env:Path = "$netwatchBin;$env:Path"
