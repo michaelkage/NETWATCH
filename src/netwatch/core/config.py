@@ -83,7 +83,8 @@ class Settings:
         self.values["max_concurrent_probes"] = self._integer(
             self.values.get("max_concurrent_probes"), DEFAULTS["max_concurrent_probes"], 1, 64
         )
-        if self.values.get("theme") not in {"dark", "light", "system"}:
+        theme = self.values.get("theme")
+        if not isinstance(theme, str) or theme not in {"dark", "light", "system"}:
             self.values["theme"] = DEFAULTS["theme"]
         for key in ("minimize_to_tray", "start_minimized"):
             if not isinstance(self.values.get(key), bool):

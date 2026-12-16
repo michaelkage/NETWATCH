@@ -33,6 +33,7 @@ def test_malformed_values_fall_back_to_safe_defaults(tmp_path):
         "max_concurrent_probes": True,
         "minimize_to_tray": "yes",
         "selected_interface": 42,
+        "theme": ["dark"],
     }))
     settings = Settings(path)
     assert settings.get("probe_interval") == 1.0
@@ -41,3 +42,4 @@ def test_malformed_values_fall_back_to_safe_defaults(tmp_path):
     assert settings.get("max_concurrent_probes") == 8
     assert settings.get("minimize_to_tray") is False
     assert settings.get("selected_interface") is None
+    assert settings.get("theme") == "dark"
