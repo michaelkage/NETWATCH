@@ -1,5 +1,7 @@
 #define MyAppName "NETWATCH"
-#define MyAppVersion "0.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.1.0"
+#endif
 #define MyAppPublisher "NETWATCH"
 
 [Setup]
