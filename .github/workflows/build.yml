@@ -173,7 +173,7 @@ jobs:
           set -euo pipefail
           mount_point="$RUNNER_TEMP/netwatch-dmg"
           mkdir -p "$mount_point"
-          device="$(hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" NETWATCH-macos-native.dmg | awk '/\/Volumes\// { print $1; exit }')"
+          device="$(hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" NETWATCH-macos-native.dmg | awk -v mount="$mount_point" 'index($0, mount) { print $1; exit }')"
           cleanup() {
             if [[ -n "${device:-}" ]]; then hdiutil detach "$device" -quiet || true; fi
           }
