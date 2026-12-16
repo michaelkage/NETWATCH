@@ -167,7 +167,6 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("NETWATCH")
         self.setMinimumSize(720, 560)
         self.resize(1180, 820)
-        self.setSizeGripEnabled(True)
         self.setStyleSheet("""
             QMainWindow, QWidget { background:#0b100e; color:#edf4ef; font-family:'Segoe UI'; font-size:10pt; }
             QScrollArea { border:0; background:#0b100e; }
