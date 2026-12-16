@@ -477,6 +477,21 @@ class MainWindow(QMainWindow):
             except (OSError, sqlite3.Error, ValueError):
                 self.history_status.setText('Could not read saved history.')
         self.graph.values.clear()
+        if self.history_store is not None:
+            try:
+                saved = self.history_store.history(target_id, limit=90)
+                for sample in saved:
+                    latency = sample.get("latency_ms")
+                    self.graph.values.append(float(latency) if latency is not None else None)
+                if saved:
+                    latest = saved[-1]
+                    latency = latest.get("latency_ms")
+                    self.cards["latency"].set_value(
+                        f"{float(latency):.1f} ms" if latency is not None else "TIMEOUT",
+                        f'{target.kind.value.upper()} · saved latest sample',
+                    )
+            except (OSError, sqlite3.Error, TypeError, ValueError):
+                self.history_status.setText("Could not load saved chart history.")
         self.graph.update()
         self._refresh_multi_metrics(target_id)
 
@@ -515,6 +530,7 @@ class MainWindow(QMainWindow):
         self.multi_targets.pop(target_id, None)
         self.multi_stats.pop(target_id, None)
         self.multi_target_list.takeItem(self.multi_target_list.row(item))
+        self.alerts._states.pop(target_id, None)
         if self.multi_target_list.count() == 0:
             self.current_target_id = None
             self.export_button.setEnabled(False)
