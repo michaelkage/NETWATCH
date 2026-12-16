@@ -448,6 +448,7 @@ class MainWindow(QMainWindow):
             self.status_detail.setText(str(exc))
             return
         self.multi_targets[target_id] = target
+        self.multi_stats[target_id] = TargetStatistics()
         self.current_target_id = target_id
         self.hero_target.setText(address)
         self.export_button.setEnabled(self.history_store is not None)
@@ -523,13 +524,18 @@ class MainWindow(QMainWindow):
     def update_multi_result(self, result: ProbeResult) -> None:
         if result.target_id not in self.multi_targets:
             return
-        stats = self.multi_stats[result.target_id]
+        stats = self.multi_stats.get(result.target_id)
+        if stats is None:
+            return
         stats.add(ProbeSample(result.target, result.timestamp, result.latency_ms if result.success else None, result.error))
+        snapshot = stats.snapshot()
+        alert_message = None
         try:
             if self.history_store is not None:
                 self.history_store.add_sample(result)
-                for alert in self.alerts.evaluate(result):
+                for alert in self.alerts.evaluate(result, snapshot.loss_percent):
                     self.history_store.add_event(alert.severity, alert.category, alert.message, alert.target_id)
+                    alert_message = alert.message
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.history_status.setText(f'Local history unavailable: {exc}')
         for index in range(self.multi_target_list.count()):
@@ -545,7 +551,9 @@ class MainWindow(QMainWindow):
             self.graph.add_sample(result.latency_ms if result.success else None)
             self.status.setText('●  TARGET RESPONDING' if result.success else '●  NO RESPONSE')
             self.live.setText('LIVE' if result.success else 'CHECK')
-        if result.success:
+        if alert_message:
+            self.status_detail.setText(alert_message)
+        elif result.success:
             self.status_detail.setText(f'{result.target} responded in {result.latency_ms:.1f} ms')
         else:
             self.status_detail.setText(f'{result.target}: {result.error or "No response"}')

@@ -49,3 +49,34 @@ def test_empty_target_does_not_start_monitoring(qapp):
     assert window.worker is None
     assert "Enter a hostname or IP address" in window.status_detail.text()
     window.close()
+
+
+
+def test_multi_target_result_has_initialized_statistics(qapp, monkeypatch):
+    from datetime import UTC, datetime
+
+    from netwatch.core.engine import ProbeKind, ProbeResult
+
+    window = MainWindow()
+    monkeypatch.setattr(window.engine, "add", lambda _target: None)
+    window.multi_target_input.setText("example.com")
+    window.multi_kind.setCurrentText("DNS")
+    window.add_multi_target()
+
+    target_id = next(iter(window.multi_targets))
+    assert target_id in window.multi_stats
+
+    window.update_multi_result(
+        ProbeResult(
+            target_id=target_id,
+            target="example.com",
+            kind=ProbeKind.DNS,
+            timestamp=datetime.now(UTC),
+            success=True,
+            latency_ms=12.5,
+        )
+    )
+
+    assert window.multi_stats[target_id].snapshot().received == 1
+    assert window.cards["latency"].value.text() == "12.5 ms"
+    window.close()
