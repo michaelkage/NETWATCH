@@ -143,3 +143,16 @@ def test_main_window_uses_vertical_scrolling_and_responsive_metric_grid(qapp):
     assert window._metric_columns == 3
     assert window.cards_grid.count() == 6
     window.close()
+
+
+
+def test_traffic_graph_records_download_and_upload_samples(qapp):
+    window = MainWindow()
+
+    window.update_traffic(2048.0, 1024.0)
+
+    assert list(window.traffic_graph.download) == [2048.0]
+    assert list(window.traffic_graph.upload) == [1024.0]
+    assert window.cards["download"].value.text() == "2.0 KB/s"
+    assert window.cards["upload"].value.text() == "1.0 KB/s"
+    window.close()
