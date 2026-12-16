@@ -325,6 +325,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.advanced_toggle)
         controls.setVisible(False)
         self.advanced_toggle.toggled.connect(controls.setVisible)
+        layout.addWidget(controls)
 
         hero = QFrame()
         hero.setObjectName("panel")
