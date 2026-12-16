@@ -1,9 +1,11 @@
 import platform
 import threading
 import time
+from collections import deque
 
-from PySide6.QtCore import QThread, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QThread, Signal, Qt
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from netwatch.core.statistics import TargetStatistics
 from netwatch.network.interfaces import default_interface_name, interface_counters
@@ -36,105 +38,227 @@ class MonitorWorker(QThread):
             self._stop_event.wait(max(0.0, self.interval - (time.monotonic() - started)))
 
 
+class MetricCard(QFrame):
+    def __init__(self, title: str, value: str, subtitle: str) -> None:
+        super().__init__()
+        self.setObjectName("metricCard")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(17, 14, 17, 15)
+        caption = QLabel(title.upper())
+        caption.setObjectName("eyebrow")
+        self.value = QLabel(value)
+        self.value.setObjectName("metricValue")
+        self.subtitle = QLabel(subtitle)
+        self.subtitle.setObjectName("muted")
+        layout.addWidget(caption)
+        layout.addWidget(self.value)
+        layout.addWidget(self.subtitle)
+
+    def set_value(self, value: str, subtitle: str) -> None:
+        self.value.setText(value)
+        self.subtitle.setText(subtitle)
+
+
+class LatencyGraph(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.values: deque[float | None] = deque(maxlen=90)
+        self.setMinimumHeight(145)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def add_sample(self, value: float | None) -> None:
+        self.values.append(value)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = self.rect().adjusted(8, 10, -8, -10)
+        painter.setPen(QPen(Qt.GlobalColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
+        for row in range(1, 4):
+            y = int(area.top() + area.height() * row / 4)
+            painter.drawLine(int(area.left()), y, int(area.right()), y)
+        valid = [v for v in self.values if v is not None]
+        if not valid:
+            painter.setPen(Qt.GlobalColor(135, 153, 142))
+            painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "Waiting for the first probe…")
+            return
+        ceiling = max(20.0, max(valid) * 1.25)
+        painter.setPen(QPen(Qt.GlobalColor(0, 220, 145), 2))
+        previous = None
+        count = len(self.values)
+        for index, value in enumerate(self.values):
+            if value is None:
+                previous = None
+                continue
+            point = (int(area.left() + area.width() * index / max(1, count - 1)),
+                     int(area.bottom() - value / ceiling * area.height()))
+            if previous:
+                painter.drawLine(previous[0], previous[1], point[0], point[1])
+            previous = point
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Netwatch")
-        self.setMinimumSize(760, 520)
+        self.setWindowTitle("NETWATCH")
+        self.setMinimumSize(800, 620)
+        self.resize(980, 700)
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #101513; color: #e8eee9; }
-            QLabel#muted { color: #91a198; }
-            QLabel#metric { font-size: 27px; font-weight: 600; }
-            QLabel#heading { font-size: 19px; font-weight: 650; }
-            QLineEdit, QPushButton { background: #1a2420; border: 1px solid #304139; border-radius: 8px; padding: 10px; color: #e8eee9; }
-            QPushButton { background: #b8f28b; color: #142015; font-weight: 600; }
+            QMainWindow, QWidget { background:#0b100e; color:#e8f0eb; }
+            QFrame#panel, QFrame#metricCard { background:#121b17; border:1px solid #26372e; border-radius:12px; }
+            QLabel#muted, QLabel#eyebrow { color:#8fa398; }
+            QLabel#eyebrow { font-size:10px; font-weight:700; letter-spacing:1.4px; }
+            QLabel#metricValue { font-size:26px; font-weight:650; }
+            QLabel#brand { font-size:21px; font-weight:800; letter-spacing:2px; }
+            QLabel#heroValue { font-size:25px; font-weight:700; }
+            QLineEdit { background:#0b100e; border:1px solid #34483c; border-radius:8px; padding:11px; color:#e8f0eb; }
+            QPushButton { background:#00dc91; color:#07130e; border:0; border-radius:8px; padding:11px 18px; font-weight:750; }
         """)
         self.stats = TargetStatistics()
         self.worker: MonitorWorker | None = None
         self._build_ui()
 
+    def panel(self, title: str) -> tuple[QFrame, QVBoxLayout]:
+        frame = QFrame()
+        frame.setObjectName("panel")
+        box = QVBoxLayout(frame)
+        box.setContentsMargins(18, 15, 18, 16)
+        heading = QLabel(title.upper())
+        heading.setObjectName("eyebrow")
+        box.addWidget(heading)
+        return frame, box
+
     def _build_ui(self) -> None:
-        root, layout = QWidget(), QVBoxLayout()
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(20)
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(26, 22, 26, 22)
+        layout.setSpacing(14)
+
         header = QHBoxLayout()
         brand = QLabel("NETWATCH")
-        brand.setObjectName("heading")
-        os_label = QLabel(platform.system().upper())
-        os_label.setObjectName("muted")
+        brand.setObjectName("brand")
+        tagline = QLabel("NETWORK INTELLIGENCE")
+        tagline.setObjectName("muted")
+        os_name = QLabel(platform.system().upper())
+        os_name.setObjectName("muted")
         header.addWidget(brand)
+        header.addSpacing(10)
+        header.addWidget(tagline)
         header.addStretch()
-        header.addWidget(os_label)
+        header.addWidget(os_name)
         layout.addLayout(header)
-        self.status = QLabel("NOT MONITORING")
-        self.status.setObjectName("muted")
-        layout.addWidget(self.status)
-        target_row = QHBoxLayout()
+
+        controls, control_box = self.panel("Probe target")
+        row = QHBoxLayout()
         self.target_input = QLineEdit("4.2.2.2")
         self.target_input.setPlaceholderText("Hostname or IP address")
+        self.target_input.returnPressed.connect(self.toggle_monitoring)
         self.start_button = QPushButton("Start monitoring")
         self.start_button.clicked.connect(self.toggle_monitoring)
-        target_row.addWidget(self.target_input, 1)
-        target_row.addWidget(self.start_button)
-        layout.addLayout(target_row)
+        row.addWidget(self.target_input, 1)
+        row.addWidget(self.start_button)
+        control_box.addLayout(row)
+        layout.addWidget(controls)
+
+        hero = QFrame()
+        hero.setObjectName("panel")
+        hero_row = QHBoxLayout(hero)
+        hero_row.setContentsMargins(19, 15, 19, 15)
+        left = QVBoxLayout()
+        self.status = QLabel("●  READY")
+        self.status.setObjectName("eyebrow")
+        self.hero_target = QLabel("4.2.2.2")
+        self.hero_target.setObjectName("heroValue")
+        self.status_detail = QLabel("Start monitoring to collect live measurements.")
+        self.status_detail.setObjectName("muted")
+        left.addWidget(self.status)
+        left.addWidget(self.hero_target)
+        left.addWidget(self.status_detail)
+        hero_row.addLayout(left)
+        hero_row.addStretch()
+        self.live = QLabel("STANDBY")
+        self.live.setStyleSheet("border:1px solid #34483c;border-radius:7px;padding:7px 10px;color:#8fa398;font-weight:700;")
+        hero_row.addWidget(self.live, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(hero)
+
         grid = QGridLayout()
-        self.metrics = {}
-        for index, (key, title) in enumerate([("latency", "LATENCY"), ("jitter", "RTT VARIATION"), ("loss", "PACKET LOSS"), ("received", "RESPONSES"), ("download", "DOWNLOAD"), ("upload", "UPLOAD")]):
-            cell = QVBoxLayout()
-            caption, value = QLabel(title), QLabel("—")
-            caption.setObjectName("muted")
-            value.setObjectName("metric")
-            cell.addWidget(caption)
-            cell.addWidget(value)
-            grid.addLayout(cell, index // 3, index % 3)
-            self.metrics[key] = value
+        grid.setSpacing(10)
+        self.cards = {
+            "latency": MetricCard("Latency", "—", "Round-trip time"),
+            "jitter": MetricCard("Jitter", "—", "Smoothed RTT variation"),
+            "loss": MetricCard("Packet loss", "—", "Rolling sample window"),
+            "received": MetricCard("Responses", "0 / 0", "Received / sent"),
+            "download": MetricCard("Download", "0 KB/s", "Interface traffic"),
+            "upload": MetricCard("Upload", "0 KB/s", "Interface traffic"),
+        }
+        for index, card in enumerate(self.cards.values()):
+            grid.addWidget(card, index // 3, index % 3)
         layout.addLayout(grid)
-        layout.addStretch()
-        self.detail = QLabel("ICMP reachability and interface traffic are measured independently.")
-        self.detail.setObjectName("muted")
-        self.detail.setWordWrap(True)
-        layout.addWidget(self.detail)
-        root.setLayout(layout)
+
+        graph_panel, graph_box = self.panel("Latency history · last 90 probes")
+        self.graph = LatencyGraph()
+        graph_box.addWidget(self.graph)
+        layout.addWidget(graph_panel, 1)
+
+        footer = QLabel("ICMP reachability and interface traffic are measured independently. Some networks block ICMP; traffic rates are not a speed test.")
+        footer.setObjectName("muted")
+        footer.setWordWrap(True)
+        layout.addWidget(footer)
         self.setCentralWidget(root)
 
     def toggle_monitoring(self) -> None:
         if self.worker and self.worker.isRunning():
             self.worker.stop()
-            self.worker.wait(3000)
+            if not self.worker.wait(3000):
+                self.status_detail.setText("Waiting for the current probe to finish…")
+                return
             self.worker = None
             self.target_input.setDisabled(False)
             self.start_button.setText("Start monitoring")
-            self.status.setText("PAUSED")
+            self.status.setText("●  PAUSED")
+            self.live.setText("PAUSED")
             return
         target = self.target_input.text().strip()
         if not target:
-            self.detail.setText("Enter a hostname or IP address first.")
+            self.status_detail.setText("Enter a hostname or IP address first.")
             return
         self.stats = TargetStatistics()
+        self.graph.values.clear()
+        self.graph.update()
+        self.hero_target.setText(target)
         self.worker = MonitorWorker(target)
         self.worker.sample_ready.connect(self.update_sample)
         self.worker.traffic_ready.connect(self.update_traffic)
         self.worker.start()
         self.target_input.setDisabled(True)
         self.start_button.setText("Stop monitoring")
-        self.status.setText(f"MONITORING · {target}")
+        self.status.setText("●  MONITORING")
+        self.live.setText("LIVE")
 
     def update_sample(self, sample) -> None:
         self.stats.add(sample)
         result = self.stats.snapshot()
-        self.metrics["latency"].setText(f"{sample.latency_ms:.1f} ms" if sample.latency_ms is not None else "TIMEOUT")
-        self.metrics["jitter"].setText(f"{result.jitter_ms:.1f} ms" if result.jitter_ms is not None else "—")
-        self.metrics["loss"].setText(f"{result.loss_percent:.1f}%")
-        self.metrics["received"].setText(f"{result.received}/{result.sent}")
-        self.detail.setText(sample.error or "Latest probe received.")
-        self.status.setText("PROBE RESPONDING" if sample.reachable else "NO ICMP RESPONSE")
+        self.cards["latency"].set_value(f"{sample.latency_ms:.1f} ms" if sample.latency_ms is not None else "TIMEOUT",
+                                        "round-trip time" if sample.reachable else "No ICMP response")
+        self.cards["jitter"].set_value(f"{result.jitter_ms:.1f} ms" if result.jitter_ms is not None else "—",
+                                       "smoothed RTT variation")
+        self.cards["loss"].set_value(f"{result.loss_percent:.1f}%", "rolling sample window")
+        self.cards["received"].set_value(f"{result.received} / {result.sent}", "received / sent")
+        self.graph.add_sample(sample.latency_ms)
+        self.status.setText("●  TARGET RESPONDING" if sample.reachable else "●  NO ICMP RESPONSE")
+        self.status_detail.setText(sample.error or "Latest probe received successfully.")
+        self.live.setText("LIVE" if sample.reachable else "CHECK")
 
     def update_traffic(self, download: float, upload: float) -> None:
-        self.metrics["download"].setText(f"{download / 1024:.1f} KB/s")
-        self.metrics["upload"].setText(f"{upload / 1024:.1f} KB/s")
+        self.cards["download"].set_value(f"{download / 1024:.1f} KB/s", "interface byte counters")
+        self.cards["upload"].set_value(f"{upload / 1024:.1f} KB/s", "interface byte counters")
 
     def closeEvent(self, event) -> None:
         if self.worker and self.worker.isRunning():
             self.worker.stop()
-            self.worker.wait(3000)
+            if not self.worker.wait(3000):
+                event.ignore()
+                return
         event.accept()

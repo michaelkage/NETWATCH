@@ -1,28 +1,43 @@
-# Netwatch
+# NETWATCH
 
-A minimal cross-platform network monitor for Windows, macOS and Linux.
+A focused, cross-platform network monitor for Windows, macOS and Linux.
 
-## Status
-Foundation release (0.1.0): shared desktop shell, continuous ICMP reachability checks, per-target rolling statistics, interface throughput, tests and three-platform packaging workflow.
+## One-command installation
 
-An ICMP failure is not proof that the internet is offline. Some networks block ICMP; Netwatch reports probe reachability rather than an absolute internet-availability claim.
+**macOS / Linux (Bash or Zsh):**
+```sh
+curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install.sh | sh
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install.ps1 | iex
+```
+
+The installer bootstraps [uv](https://docs.astral.sh/uv/) if needed, then installs NETWATCH and its Python dependencies in an isolated tool environment. Python does not need to be preinstalled. Launch from a terminal with `netwatch`.
+
+These commands track the latest `main` branch. Until PR #1 is merged, the installer commands will not yet be available at those URLs.
 
 ## Development
-Requires Python 3.11+.
 
     python -m venv .venv
     python -m pip install -e ".[dev]"
     python -m netwatch
 
-## Architecture
-- netwatch.core: platform-independent measurements and statistics.
-- netwatch.network: network probes and OS-aware interface discovery.
-- netwatch.ui: shared PySide6 desktop interface.
-- tests: deterministic tests without live network access.
+## Measurements
 
-## Roadmap
-1. Shared monitoring engine and desktop shell.
-2. Multi-target monitoring, graphs and persistent history.
-3. DNS, route and HTTP/TLS diagnostics.
-4. Speed testing, alerts and export.
-5. Signed installers and release automation.
+- ICMP reachability and round-trip latency.
+- Rolling packet-loss and smoothed RTT-variation statistics.
+- Recent latency graph (last 90 probes).
+- Download/upload rates from interface byte counters. These are **not** an internet speed test.
+
+An ICMP failure is not proof that the internet is offline; some networks and hosts block ICMP.
+
+## Architecture
+
+- `netwatch.core`: platform-independent measurements and statistics.
+- `netwatch.network`: probes and interface discovery.
+- `netwatch.ui`: shared PySide6 interface.
+- `tests`: deterministic tests without live network access.
+
+Multi-target monitoring, DNS/route/HTTP diagnostics, speed testing, alerts, persistent history, and signed native installers remain future work.
