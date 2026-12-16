@@ -40,14 +40,26 @@ def test_native_ping_failure_is_shown(qapp, monkeypatch):
     window.close()
 
 
-def test_empty_target_does_not_start_monitoring(qapp):
+def test_empty_target_uses_default_provider(qapp, monkeypatch):
+    monkeypatch.setattr("netwatch.ui.window.MonitorWorker.start", lambda _self: None)
     window = MainWindow()
     window.target_input.clear()
 
     window.start_button.click()
 
-    assert window.worker is None
-    assert "Enter a hostname or IP address" in window.status_detail.text()
+    assert window.worker is not None
+    assert window.worker.target == "4.2.2.2"
+    assert window.orbit.running
+    window.close()
+
+
+def test_orbit_provider_selection_updates_default_target(qapp, monkeypatch):
+    window = MainWindow()
+    monkeypatch.setattr(window.settings, "set", lambda key, value: window.settings.values.__setitem__(key, value))
+    window._select_provider("1.1.1.1")
+    assert window.target_input.text() == "1.1.1.1"
+    assert window.orbit.selected == "1.1.1.1"
+    assert "Cloudflare" in window.hero_target.text()
     window.close()
 
 
