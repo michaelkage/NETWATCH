@@ -1,11 +1,11 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from netwatch.core.models import ProbeSample
 from netwatch.core.statistics import TargetStatistics
 
 
 def sample(latency):
-    return ProbeSample("example.test", datetime.now(timezone.utc), latency)
+    return ProbeSample("example.test", datetime.now(UTC), latency)
 
 
 def test_statistics_count_loss_and_latency():

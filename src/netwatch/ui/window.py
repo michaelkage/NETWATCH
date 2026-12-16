@@ -3,13 +3,25 @@ import threading
 import time
 from collections import deque
 
-from PySide6.QtCore import QThread, Signal, Qt
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from netwatch.core.statistics import TargetStatistics
 from netwatch.network.interfaces import default_interface_name, interface_counters
 from netwatch.network.probe import probe_once
+from netwatch.network.native_ping import open_native_ping
 
 
 class MonitorWorker(QThread):
@@ -157,8 +169,14 @@ class MainWindow(QMainWindow):
         self.target_input.returnPressed.connect(self.toggle_monitoring)
         self.start_button = QPushButton("Start monitoring")
         self.start_button.clicked.connect(self.toggle_monitoring)
+        self.native_ping_button = QPushButton("Open native ping ↗")
+        self.native_ping_button.setStyleSheet(
+            "background:#24342c;color:#dce9e0;border:1px solid #405448;"
+        )
+        self.native_ping_button.clicked.connect(self.open_native_ping_terminal)
         row.addWidget(self.target_input, 1)
         row.addWidget(self.start_button)
+        row.addWidget(self.native_ping_button)
         control_box.addLayout(row)
         layout.addWidget(controls)
 
@@ -207,6 +225,15 @@ class MainWindow(QMainWindow):
         footer.setWordWrap(True)
         layout.addWidget(footer)
         self.setCentralWidget(root)
+
+    def open_native_ping_terminal(self) -> None:
+        try:
+            open_native_ping(self.target_input.text())
+            self.status_detail.setText(
+                "Opened the operating system terminal with a continuous ping."
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.status_detail.setText(str(exc))
 
     def toggle_monitoring(self) -> None:
         if self.worker and self.worker.isRunning():
