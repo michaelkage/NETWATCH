@@ -261,6 +261,7 @@ class MainWindow(QMainWindow):
         control_box.addLayout(multi_row)
         self.multi_target_list = QListWidget()
         self.multi_target_list.setMaximumHeight(100)
+        self.multi_target_list.currentItemChanged.connect(self.select_multi_target)
         control_box.addWidget(self.multi_target_list)
         multi_actions = QHBoxLayout()
         self.multi_pause_button = QPushButton("Pause selected")
@@ -445,12 +446,33 @@ class MainWindow(QMainWindow):
             self.status_detail.setText(str(exc))
             return
         self.multi_targets[target_id] = target
+        self.current_target_id = target_id
+        self.hero_target.setText(address)
+        self.export_button.setEnabled(self.history_store is not None)
         item = QListWidgetItem(f'{kind.value.upper()} · {address} · ACTIVE')
         item.setData(Qt.ItemDataRole.UserRole, target_id)
         self.multi_target_list.addItem(item)
         self.multi_target_list.setCurrentItem(item)
         self.status_detail.setText(f'Added {kind.value.upper()} target: {address}')
 
+    def select_multi_target(self, current, previous=None) -> None:
+        del previous
+        if current is None:
+            return
+        target_id = current.data(Qt.ItemDataRole.UserRole)
+        target = self.multi_targets.get(target_id)
+        if target is None:
+            return
+        self.current_target_id = target_id
+        self.hero_target.setText(target.address)
+        self.export_button.setEnabled(self.history_store is not None)
+        self.multi_pause_button.setText('Pause selected' if target.enabled else 'Resume selected')
+        if self.history_store is not None:
+            try:
+                count = len(self.history_store.history(target_id, limit=100_000))
+                self.history_status.setText(f'{count:,} saved samples for {target.address} · stored locally')
+            except (OSError, sqlite3.Error, ValueError):
+                self.history_status.setText('Could not read saved history.')
     def toggle_multi_target(self) -> None:
         item = self.multi_target_list.currentItem()
         if item is None:
@@ -477,6 +499,10 @@ class MainWindow(QMainWindow):
         self.engine.remove(target_id)
         self.multi_targets.pop(target_id, None)
         self.multi_target_list.takeItem(self.multi_target_list.row(item))
+        if self.multi_target_list.count() == 0:
+            self.current_target_id = None
+            self.export_button.setEnabled(False)
+            self.hero_target.setText('—')
         self.status_detail.setText('Target removed; its previously saved history is retained.')
 
     def update_multi_result(self, result: ProbeResult) -> None:
