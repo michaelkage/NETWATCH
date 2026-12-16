@@ -716,11 +716,14 @@ class MainWindow(QMainWindow):
                 self.status_detail.setText("Waiting for the active ICMP probe to finish…")
                 event.ignore()
                 return
-        if self.update_worker is not None and self.update_worker.isRunning():
-            if not self.update_worker.wait(6000):
-                self.status_detail.setText("Waiting for the update check to finish…")
-                event.ignore()
-                return
+        if (
+            self.update_worker is not None
+            and self.update_worker.isRunning()
+            and not self.update_worker.wait(6000)
+        ):
+            self.status_detail.setText("Waiting for the update check to finish…")
+            event.ignore()
+            return
         self._closing = True
         self.engine.close(wait=False)
         if self.history_store is not None:

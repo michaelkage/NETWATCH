@@ -1,7 +1,7 @@
 import json
 from io import BytesIO
-from urllib.error import HTTPError, URLError
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 from netwatch.core.updater import LATEST_RELEASE_API, check_for_update
 
