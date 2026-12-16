@@ -1,1 +1,1 @@
-"""Network-facing adapters."""
+"""Network measurement and diagnostic adapters."""

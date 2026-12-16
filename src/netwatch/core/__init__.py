@@ -1,1 +1,1 @@
-"""Platform-independent monitoring logic."""
+"""Platform-independent NETWATCH application services."""
