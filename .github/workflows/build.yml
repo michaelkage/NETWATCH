@@ -63,6 +63,15 @@ jobs:
             libxcb1 libxcb-util1 libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render0 libxcb-render-util0 \
             libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1 libxkbcommon-x11-0
+      - name: Set package version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.1.0"
+          fi
+          echo "NETWATCH_VERSION=$version" >> "$GITHUB_ENV"
       - run: python -m pip install -e ".[dev]"
       - run: pyinstaller --noconfirm --clean --windowed --name Netwatch --paths src run_netwatch.py
 
@@ -117,7 +126,7 @@ jobs:
         run: |
           $compiler = Get-ChildItem (Join-Path $env:ProgramFiles(x86) "Inno Setup*") -Filter "ISCC.exe" -Recurse | Select-Object -First 1
           if (-not $compiler) { throw "Inno Setup compiler was not found under Program Files (x86)" }
-          & $compiler.FullName packaging/windows/netwatch.iss
+          & $compiler.FullName "/DMyAppVersion=$env:NETWATCH_VERSION" packaging/windows/netwatch.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 
       - name: Test Windows install, launch and uninstall
