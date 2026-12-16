@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Push and pull_request events for the same branch should not consume duplicate runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Tests - ${{ matrix.os }}
