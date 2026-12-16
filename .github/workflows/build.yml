@@ -61,6 +61,7 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       - run: pyinstaller --noconfirm --clean --windowed --name Netwatch --paths src run_netwatch.py
       - name: Smoke-test packaged application
+        shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
