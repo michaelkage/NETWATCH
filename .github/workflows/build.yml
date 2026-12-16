@@ -166,6 +166,24 @@ jobs:
         if: runner.os == 'macOS'
         run: bash packaging/macos/build-dmg.sh
 
+      - name: Test mounted macOS DMG contents
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mount_point="$RUNNER_TEMP/netwatch-dmg"
+          mkdir -p "$mount_point"
+          device="$(hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" NETWATCH-macos-native.dmg | awk '/\/Volumes\// { print $1; exit }')"
+          cleanup() {
+            if [[ -n "${device:-}" ]]; then hdiutil detach "$device" -quiet || true; fi
+          }
+          trap cleanup EXIT
+          test -d "$mount_point/NETWATCH.app"
+          test -L "$mount_point/Applications"
+          test "$(readlink "$mount_point/Applications")" = "/Applications"
+          test -x "$mount_point/NETWATCH.app/Contents/MacOS/Netwatch"
+          echo "PASS: DMG mounts and contains the app plus Applications shortcut."
+
       - name: Archive Linux application
         if: runner.os == 'Linux'
         run: tar -czf NETWATCH-linux-x64.tar.gz -C dist Netwatch
