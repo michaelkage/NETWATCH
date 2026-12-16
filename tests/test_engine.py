@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 import pytest
 
 from netwatch.core.engine import (
-    MonitorTarget,
     MonitoringEngine,
+    MonitorTarget,
     ProbeKind,
     ProbeResult,
     execute_probe,
