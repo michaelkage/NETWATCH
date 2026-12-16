@@ -1,6 +1,8 @@
 import platform
+import sqlite3
 import threading
 import time
+import uuid
 from collections import deque
 
 import psutil
@@ -8,6 +10,7 @@ from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame,
+    QFileDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -19,7 +22,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from netwatch.core.alerts import AlertManager
+from netwatch.core.config import Settings
+from netwatch.core.engine import ProbeKind, ProbeResult
+from netwatch.core.export import export_history
 from netwatch.core.statistics import TargetStatistics
+from netwatch.core.storage import HistoryStore
 from netwatch.network.interfaces import default_interface_name, interface_counters
 from netwatch.network.native_ping import open_native_ping
 from netwatch.network.probe import probe_once
@@ -152,7 +160,16 @@ class MainWindow(QMainWindow):
         """)
         self.stats = TargetStatistics()
         self.worker: MonitorWorker | None = None
+        self.settings = Settings()
+        self.history_store = HistoryStore(self.settings.path.parent / "history.sqlite3")
+        self.alerts = AlertManager()
+        self.current_target_id: str | None = None
+        self.history_count = 0
         self._build_ui()
+        try:
+            self.history_store.prune(int(self.settings.get("history_retention_days")))
+        except (OSError, sqlite3.Error, ValueError):
+            self.status_detail.setText("History retention cleanup could not be completed.")
 
     def panel(self, title: str) -> tuple[QFrame, QVBoxLayout]:
         frame = QFrame()
@@ -186,7 +203,7 @@ class MainWindow(QMainWindow):
 
         controls, control_box = self.panel("Probe target")
         row = QHBoxLayout()
-        self.target_input = QLineEdit("4.2.2.2")
+        self.target_input = QLineEdit(str(self.settings.get("default_target")))
         self.target_input.setPlaceholderText("Hostname or IP address")
         self.target_input.returnPressed.connect(self.toggle_monitoring)
         self.start_button = QPushButton("Start monitoring")
@@ -196,9 +213,16 @@ class MainWindow(QMainWindow):
             "background:#24342c;color:#dce9e0;border:1px solid #405448;"
         )
         self.native_ping_button.clicked.connect(self.open_native_ping_terminal)
+        self.export_button = QPushButton("Export history")
+        self.export_button.setStyleSheet(
+            "background:#24342c;color:#dce9e0;border:1px solid #405448;"
+        )
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self.export_current_history)
         row.addWidget(self.target_input, 1)
         row.addWidget(self.start_button)
         row.addWidget(self.native_ping_button)
+        row.addWidget(self.export_button)
         control_box.addLayout(row)
         layout.addWidget(controls)
 
@@ -241,6 +265,9 @@ class MainWindow(QMainWindow):
         self.graph = LatencyGraph()
         graph_box.addWidget(self.graph)
         layout.addWidget(graph_panel, 1)
+        self.history_status = QLabel("History is saved locally on this device.")
+        self.history_status.setObjectName("muted")
+        layout.addWidget(self.history_status)
 
         footer = QLabel("ICMP reachability and interface traffic are measured independently. Some networks block ICMP; traffic rates are not a speed test.")
         footer.setObjectName("muted")
@@ -274,6 +301,17 @@ class MainWindow(QMainWindow):
             self.status_detail.setText("Enter a hostname or IP address first.")
             return
         self.stats = TargetStatistics()
+        self.alerts = AlertManager()
+        self.current_target_id = uuid.uuid5(
+            uuid.NAMESPACE_URL, f"netwatch:icmp:{target.casefold()}"
+        ).hex
+        self.history_count = 0
+        self.export_button.setEnabled(True)
+        self.settings.set("default_target", target)
+        self.history_count = len(self.history_store.history(self.current_target_id, limit=100_000))
+        self.history_status.setText(
+            f"{self.history_count:,} saved samples for {target} · stored locally"
+        )
         self.graph.values.clear()
         self.graph.update()
         self.hero_target.setText(target)
@@ -289,6 +327,30 @@ class MainWindow(QMainWindow):
     def update_sample(self, sample) -> None:
         self.stats.add(sample)
         result = self.stats.snapshot()
+        if self.current_target_id is not None:
+            persisted = ProbeResult(
+                self.current_target_id,
+                sample.target,
+                ProbeKind.ICMP,
+                sample.timestamp,
+                sample.reachable,
+                sample.latency_ms,
+                sample.error,
+            )
+            try:
+                self.history_store.add_sample(persisted)
+                self.history_count += 1
+                self.history_status.setText(
+                    f"{self.history_count:,} saved samples for {sample.target} · stored locally"
+                )
+                events = self.alerts.evaluate(persisted, result.loss_percent)
+                for alert in events:
+                    self.history_store.add_event(
+                        alert.severity, alert.category, alert.message, alert.target_id
+                    )
+                    self.status_detail.setText(alert.message)
+            except (OSError, sqlite3.Error, ValueError) as exc:
+                self.history_status.setText(f"Local history unavailable: {exc}")
         self.cards["latency"].set_value(f"{sample.latency_ms:.1f} ms" if sample.latency_ms is not None else "TIMEOUT",
                                         "round-trip time" if sample.reachable else "No ICMP response")
         self.cards["jitter"].set_value(f"{result.jitter_ms:.1f} ms" if result.jitter_ms is not None else "—",
@@ -304,10 +366,33 @@ class MainWindow(QMainWindow):
         self.cards["download"].set_value(f"{download / 1024:.1f} KB/s", "interface byte counters")
         self.cards["upload"].set_value(f"{upload / 1024:.1f} KB/s", "interface byte counters")
 
+    def export_current_history(self) -> None:
+        if not self.current_target_id:
+            self.status_detail.setText("Start monitoring a target before exporting history.")
+            return
+        destination, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Export NETWATCH history",
+            f"NETWATCH-{self.target_input.text().strip()}.csv",
+            "CSV files (*.csv);;JSON files (*.json)",
+        )
+        if not destination:
+            return
+        if not destination.lower().endswith((".csv", ".json")):
+            destination += ".json" if selected_filter.startswith("JSON") else ".csv"
+        try:
+            output = export_history(
+                self.history_store, self.current_target_id, destination
+            )
+            self.status_detail.setText(f"History exported to {output}")
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.status_detail.setText(f"History export failed: {exc}")
+
     def closeEvent(self, event) -> None:
         if self.worker and self.worker.isRunning():
             self.worker.stop()
             if not self.worker.wait(3000):
                 event.ignore()
                 return
+        self.history_store.close()
         event.accept()
