@@ -1,0 +1,104 @@
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from netwatch.ui.window import MainWindow
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+def test_native_ping_button_uses_current_target(qapp, monkeypatch):
+    calls = []
+    monkeypatch.setattr("netwatch.ui.window.open_native_ping", calls.append)
+    window = MainWindow()
+    window.target_input.setText("example.com")
+
+    window.native_ping_button.click()
+
+    assert calls == ["example.com"]
+    assert "continuous ping" in window.status_detail.text()
+    window.close()
+
+
+def test_native_ping_failure_is_shown(qapp, monkeypatch):
+    def fail(_target):
+        raise RuntimeError("No supported terminal emulator was found.")
+
+    monkeypatch.setattr("netwatch.ui.window.open_native_ping", fail)
+    window = MainWindow()
+
+    window.native_ping_button.click()
+
+    assert "No supported terminal emulator" in window.status_detail.text()
+    window.close()
+
+
+def test_empty_target_does_not_start_monitoring(qapp):
+    window = MainWindow()
+    window.target_input.clear()
+
+    window.start_button.click()
+
+    assert window.worker is None
+    assert "Enter a hostname or IP address" in window.status_detail.text()
+    window.close()
+
+
+
+def test_multi_target_result_has_initialized_statistics(qapp, monkeypatch):
+    from datetime import UTC, datetime
+
+    from netwatch.core.engine import ProbeKind, ProbeResult
+
+    window = MainWindow()
+    monkeypatch.setattr(window.engine, "add", lambda _target: None)
+    window.multi_target_input.setText("example.com")
+    window.multi_kind.setCurrentText("DNS")
+    window.add_multi_target()
+
+    target_id = next(iter(window.multi_targets))
+    assert target_id in window.multi_stats
+
+    window.update_multi_result(
+        ProbeResult(
+            target_id=target_id,
+            target="example.com",
+            kind=ProbeKind.DNS,
+            timestamp=datetime.now(UTC),
+            success=True,
+            latency_ms=12.5,
+        )
+    )
+
+    assert window.multi_stats[target_id].snapshot().received == 1
+    assert window.cards["latency"].value.text() == "12.5 ms"
+    window.close()
+
+
+
+def test_selecting_target_restores_saved_latency_graph(qapp, monkeypatch):
+    window = MainWindow()
+    monkeypatch.setattr(window.engine, "add", lambda _target: None)
+    monkeypatch.setattr(
+        window.history_store,
+        "history",
+        lambda _target_id, limit=1000: [
+            {"latency_ms": 14.5},
+            {"latency_ms": None},
+            {"latency_ms": 21.0},
+        ],
+    )
+    window.multi_target_input.setText("history.example")
+    window.multi_kind.setCurrentText("DNS")
+    window.add_multi_target()
+
+    assert list(window.graph.values) == [14.5, None, 21.0]
+    assert window.cards["latency"].value.text() == "21.0 ms"
+    window.close()
