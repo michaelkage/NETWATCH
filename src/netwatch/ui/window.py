@@ -40,6 +40,7 @@ from netwatch.core.updater import check_for_update
 from netwatch.network.interfaces import default_interface_name, interface_counters
 from netwatch.network.native_ping import open_native_ping
 from netwatch.network.probe import probe_once
+from netwatch.ui.command_center import OrbitControl
 
 
 class MonitorBridge(QObject):
@@ -320,7 +321,10 @@ class MainWindow(QMainWindow):
         multi_actions.addWidget(self.multi_remove_button)
         multi_actions.addStretch()
         control_box.addLayout(multi_actions)
-        layout.addWidget(controls)
+        self.advanced_toggle = QCheckBox("Show advanced tools and settings")
+        layout.addWidget(self.advanced_toggle)
+        controls.setVisible(False)
+        self.advanced_toggle.toggled.connect(controls.setVisible)
 
         hero = QFrame()
         hero.setObjectName("panel")
@@ -338,8 +342,12 @@ class MainWindow(QMainWindow):
         left.addWidget(self.status)
         left.addWidget(self.hero_target)
         left.addWidget(self.status_detail)
-        hero_row.addLayout(left)
-        hero_row.addStretch()
+        hero_row.addLayout(left, 1)
+        self.orbit = OrbitControl()
+        self.orbit.set_provider(str(self.settings.get("default_target")))
+        self.orbit.power_clicked.connect(self.toggle_monitoring)
+        self.orbit.provider_selected.connect(self._select_provider)
+        hero_row.addWidget(self.orbit, 2)
         self.live = QLabel("STANDBY")
         self.live.setStyleSheet("border:1px solid #34483c;border-radius:7px;padding:7px 10px;color:#8fa398;font-weight:700;")
         hero_row.addWidget(self.live, 0, Qt.AlignmentFlag.AlignTop)
@@ -388,11 +396,15 @@ class MainWindow(QMainWindow):
         update_actions.addWidget(self.view_update_button)
         update_box.addLayout(update_pref_row)
         update_box.addLayout(update_actions)
+        update_panel.setVisible(False)
+        self.advanced_toggle.toggled.connect(update_panel.setVisible)
         layout.addWidget(update_panel)
 
         footer = QLabel("ICMP reachability and interface traffic are measured independently. Some networks block ICMP; traffic rates are not a speed test.")
         footer.setObjectName("muted")
         footer.setWordWrap(True)
+        footer.setVisible(False)
+        self.advanced_toggle.toggled.connect(footer.setVisible)
         layout.addWidget(footer)
     def _relayout_metric_cards(self) -> None:
         columns = 2 if self.width() < 940 else 3
@@ -406,6 +418,19 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         if hasattr(self, "cards_grid"):
             self._relayout_metric_cards()
+
+    def _select_provider(self, address: str) -> None:
+        names = {server: name for name, server in OrbitControl.PROVIDERS}
+        if self.worker and self.worker.isRunning():
+            self.toggle_monitoring()
+        self.target_input.setText(address)
+        try:
+            self.settings.set("default_target", address)
+        except (OSError, ValueError):
+            pass
+        self.hero_target.setText(f"{names.get(address, 'Custom')} · {address}")
+        self.status_detail.setText(f"Ready to check your connection using {names.get(address, 'the selected provider')}.")
+        self.orbit.set_provider(address)
 
     def set_auto_update_checks(self, enabled: bool) -> None:
         try:
@@ -483,6 +508,7 @@ class MainWindow(QMainWindow):
             self.worker = None
             self.target_input.setDisabled(False)
             self.start_button.setText("Start monitoring")
+            self.orbit.set_running(False)
             self.status.setText("●  PAUSED")
             self.live.setText("PAUSED")
             return
@@ -493,8 +519,8 @@ class MainWindow(QMainWindow):
             return
         target = self.target_input.text().strip()
         if not target:
-            self.status_detail.setText("Enter a hostname or IP address first.")
-            return
+            target = "4.2.2.2"
+            self.target_input.setText(target)
         self.stats = TargetStatistics()
         self.alerts = AlertManager()
         self.current_target_id = uuid.uuid5(
@@ -527,6 +553,7 @@ class MainWindow(QMainWindow):
         self.worker.start()
         self.target_input.setDisabled(True)
         self.start_button.setText("Stop monitoring")
+        self.orbit.set_running(True)
         self.status.setText("●  MONITORING")
         self.live.setText("LIVE")
 
@@ -567,11 +594,11 @@ class MainWindow(QMainWindow):
         self.cards["loss"].set_value(f"{result.loss_percent:.1f}%", "rolling sample window")
         self.cards["received"].set_value(f"{result.received} / {result.sent}", "received / sent")
         self.graph.add_sample(sample.latency_ms)
-        self.status.setText("●  TARGET RESPONDING" if sample.reachable else "●  NO ICMP RESPONSE")
+        self.status.setText("●  CONNECTION LOOKS GOOD" if sample.reachable else "●  NO REPLY YET")
         self.status_detail.setText(
             alert_message or sample.error or "Latest probe received successfully."
         )
-        self.live.setText("LIVE" if sample.reachable else "CHECK")
+        self.live.setText("CONNECTED" if sample.reachable else "CHECKING")
 
     def add_multi_target(self) -> None:
         if self.worker and self.worker.isRunning():
