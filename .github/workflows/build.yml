@@ -57,9 +57,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+          sudo apt-get install -y \
+            libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 \
+            libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0 \
+            libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 \
+            libxcb-randr0 libxcb-shape0 libxcb-xfixes0
       - run: python -m pip install -e ".[dev]"
       - run: pyinstaller --noconfirm --clean --windowed --name Netwatch --paths src run_netwatch.py
+
       - name: Smoke-test packaged application
         shell: bash
         env:
@@ -81,10 +86,10 @@ jobs:
           if not executable.is_file():
               raise SystemExit(f"Packaged executable missing: {executable}")
 
-          env = os.environ.copy()
           try:
               result = subprocess.run(
-                  [str(executable)], env=env, capture_output=True, text=True, timeout=10
+                  [str(executable)], env=os.environ.copy(),
+                  capture_output=True, text=True, timeout=10
               )
           except subprocess.TimeoutExpired:
               print("PASS: GUI process stayed alive for 10 seconds.")
@@ -95,20 +100,121 @@ jobs:
                   f"GUI process exited before timeout with code {result.returncode}"
               )
           PY
+
       - name: Archive Windows application
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path dist/Netwatch -DestinationPath NETWATCH-${{ matrix.platform }}.zip
+        run: Compress-Archive -Path dist/Netwatch -DestinationPath NETWATCH-windows-x64.zip
+
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $compiler = Join-Path $env:ProgramFiles(x86) "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
+          & $compiler packaging/windows/netwatch.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+      - name: Test Windows install, launch and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $installer = Join-Path $PWD "NETWATCH-windows-x64-Setup.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "NETWATCH-install-test"
+          $install = Start-Process -FilePath $installer -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=$installDir"
+          ) -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+
+          $app = Join-Path $installDir "Netwatch.exe"
+          if (-not (Test-Path $app)) { throw "Installed executable missing: $app" }
+          $process = Start-Process -FilePath $app -PassThru
+          Start-Sleep -Seconds 5
+          $process.Refresh()
+          if ($process.HasExited) { throw "Installed application exited with code $($process.ExitCode)" }
+          Stop-Process -Id $process.Id -Force
+
+          $uninstaller = Get-ChildItem $installDir -Filter "unins*.exe" | Select-Object -First 1
+          if (-not $uninstaller) { throw "Uninstaller was not installed" }
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          ) -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Uninstaller exited with $($remove.ExitCode)" }
+          if (Test-Path $app) { throw "Application files remain after uninstall" }
+
       - name: Archive macOS application
         if: runner.os == 'macOS'
-        run: ditto -c -k --sequesterRsrc --keepParent dist/Netwatch.app NETWATCH-${{ matrix.platform }}.zip
+        run: ditto -c -k --sequesterRsrc --keepParent dist/Netwatch.app NETWATCH-macos-native.zip
+
+      - name: Build and verify macOS DMG
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/build-dmg.sh
+
       - name: Archive Linux application
         if: runner.os == 'Linux'
-        run: tar -czf NETWATCH-${{ matrix.platform }}.tar.gz -C dist Netwatch
-      - uses: actions/upload-artifact@v4
+        run: tar -czf NETWATCH-linux-x64.tar.gz -C dist Netwatch
+
+      - name: Build Debian package
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/build-deb.sh
+
+      - name: Test Debian install, launcher and uninstall
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          sudo dpkg -i NETWATCH-linux-x64.deb
+          dpkg-query -W -f='${Status}' netwatch | grep -q "install ok installed"
+          test -x /usr/bin/netwatch
+          set +e
+          timeout --signal=TERM 6s /usr/bin/netwatch >"$RUNNER_TEMP/netwatch-deb-smoke.log" 2>&1
+          app_status=$?
+          set -e
+          if [ "$app_status" -ne 124 ] && [ "$app_status" -ne 137 ]; then
+            cat "$RUNNER_TEMP/netwatch-deb-smoke.log"
+            echo "Installed app did not remain running (exit $app_status)." >&2
+            exit 1
+          fi
+          sudo dpkg --purge netwatch
+          test ! -e /usr/bin/netwatch
+          test ! -e /opt/netwatch/Netwatch
+
+      - name: Upload Windows packages
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
         with:
-          name: NETWATCH-${{ matrix.platform }}
-          path: NETWATCH-${{ matrix.platform }}.*
+          name: NETWATCH-windows-x64
+          path: |
+            NETWATCH-windows-x64-Setup.exe
+            NETWATCH-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Upload macOS packages
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NETWATCH-macos-native
+          path: |
+            NETWATCH-macos-native.dmg
+            NETWATCH-macos-native.zip
+          if-no-files-found: error
+
+      - name: Upload Linux packages
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NETWATCH-linux-x64
+          path: |
+            NETWATCH-linux-x64.deb
+            NETWATCH-linux-x64.tar.gz
           if-no-files-found: error
 
   release:
