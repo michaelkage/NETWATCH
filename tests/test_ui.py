@@ -1,0 +1,47 @@
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from netwatch.ui.window import MainWindow
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+def test_native_ping_button_uses_current_target(qapp, monkeypatch):
+    calls = []
+    monkeypatch.setattr("netwatch.ui.window.open_native_ping", calls.append)
+    window = MainWindow()
+    window.target_input.setText("example.com")
+
+    window.native_ping_button.click()
+
+    assert calls == ["example.com"]
+    assert "continuous ping" in window.status_detail.text()
+    window.close()
+
+
+def test_native_ping_failure_is_shown(qapp, monkeypatch):
+    def fail(_target):
+        raise RuntimeError("No supported terminal emulator was found.")
+
+    monkeypatch.setattr("netwatch.ui.window.open_native_ping", fail)
+    window = MainWindow()
+
+    window.native_ping_button.click()
+
+    assert "No supported terminal emulator" in window.status_detail.text()
+    window.close()
+
+
+def test_empty_target_does_not_start_monitoring(qapp):
+    window = MainWindow()
+    window.target_input.clear()
+
+    window.start_button.click()
+
+    assert window.worker is None
+    assert "Enter a hostname or IP address" in window.status_detail.text()
+    window.close()
