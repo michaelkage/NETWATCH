@@ -126,7 +126,7 @@ class LatencyGraph(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.values: deque[float | None] = deque(maxlen=90)
-        self.setMinimumHeight(145)
+        self.setMinimumHeight(170)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def add_sample(self, value: float | None) -> None:
@@ -160,6 +160,53 @@ class LatencyGraph(QWidget):
             if previous:
                 painter.drawLine(previous[0], previous[1], point[0], point[1])
             previous = point
+
+
+class TrafficGraph(QWidget):
+    """Lightweight rolling download/upload throughput chart."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.download: deque[float] = deque(maxlen=60)
+        self.upload: deque[float] = deque(maxlen=60)
+        self.setMinimumHeight(120)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def add_sample(self, download: float, upload: float) -> None:
+        self.download.append(max(0.0, download))
+        self.upload.append(max(0.0, upload))
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = self.rect().adjusted(8, 8, -8, -8)
+        painter.setPen(QPen(QColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
+        for row in range(1, 3):
+            y = int(area.top() + area.height() * row / 3)
+            painter.drawLine(int(area.left()), y, int(area.right()), y)
+        if not self.download:
+            painter.setPen(QColor(135, 153, 142))
+            painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "Traffic activity will appear here.")
+            return
+        ceiling = max(1024.0, max((*self.download, *self.upload)) * 1.2)
+
+        for values, color in (
+            (self.download, QColor("#00dc91")),
+            (self.upload, QColor("#62a8ff")),
+        ):
+            painter.setPen(QPen(color, 2))
+            previous = None
+            count = len(values)
+            for index, value in enumerate(values):
+                point = (
+                    int(area.left() + area.width() * index / max(1, count - 1)),
+                    int(area.bottom() - value / ceiling * area.height()),
+                )
+                if previous is not None:
+                    painter.drawLine(previous[0], previous[1], point[0], point[1])
+                previous = point
 
 
 class MainWindow(QMainWindow):
@@ -322,10 +369,8 @@ class MainWindow(QMainWindow):
         multi_actions.addStretch()
         control_box.addLayout(multi_actions)
         self.advanced_toggle = QCheckBox("Show advanced tools and settings")
-        layout.addWidget(self.advanced_toggle)
         controls.setVisible(False)
         self.advanced_toggle.toggled.connect(controls.setVisible)
-        layout.addWidget(controls)
 
         hero = QFrame()
         hero.setObjectName("panel")
@@ -372,9 +417,22 @@ class MainWindow(QMainWindow):
         self.graph = LatencyGraph()
         graph_box.addWidget(self.graph)
         layout.addWidget(graph_panel, 1)
+
+        traffic_panel, traffic_box = self.panel("Network traffic · rolling throughput")
+        traffic_legend = QLabel("DOWNLOAD  ━  UPLOAD  ━")
+        traffic_legend.setObjectName("muted")
+        traffic_box.addWidget(traffic_legend)
+        self.traffic_graph = TrafficGraph()
+        traffic_box.addWidget(self.traffic_graph)
+        layout.addWidget(traffic_panel)
+
         self.history_status = QLabel("History is saved locally on this device.")
         self.history_status.setObjectName("muted")
         layout.addWidget(self.history_status)
+
+        # Keep target management out of the primary monitoring view.
+        layout.addWidget(self.advanced_toggle)
+        layout.addWidget(controls)
 
         update_panel, update_box = self.panel("Software updates")
         update_pref_row = QHBoxLayout()
@@ -765,6 +823,7 @@ class MainWindow(QMainWindow):
             return
         self.cards["download"].set_value(f"{download / 1024:.1f} KB/s", "interface byte counters")
         self.cards["upload"].set_value(f"{upload / 1024:.1f} KB/s", "interface byte counters")
+        self.traffic_graph.add_sample(download, upload)
 
     def export_current_history(self) -> None:
         if not self.current_target_id or self.history_store is None:
