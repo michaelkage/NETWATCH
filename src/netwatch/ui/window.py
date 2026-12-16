@@ -6,15 +6,18 @@ import uuid
 from collections import deque
 
 import psutil
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QPushButton,
     QSizePolicy,
@@ -24,13 +27,17 @@ from PySide6.QtWidgets import (
 
 from netwatch.core.alerts import AlertManager
 from netwatch.core.config import Settings
-from netwatch.core.engine import ProbeKind, ProbeResult
+from netwatch.core.engine import MonitorTarget, MonitoringEngine, ProbeKind, ProbeResult
 from netwatch.core.export import export_history
 from netwatch.core.statistics import TargetStatistics
 from netwatch.core.storage import HistoryStore
 from netwatch.network.interfaces import default_interface_name, interface_counters
 from netwatch.network.native_ping import open_native_ping
 from netwatch.network.probe import probe_once
+
+
+class MonitorBridge(QObject):
+    result_ready = Signal(object)
 
 
 class MonitorWorker(QThread):
@@ -160,6 +167,9 @@ class MainWindow(QMainWindow):
         """)
         self.stats = TargetStatistics()
         self.worker: MonitorWorker | None = None
+        self.bridge = MonitorBridge()
+        self.bridge.result_ready.connect(self.update_multi_result)
+        self.multi_targets: dict[str, MonitorTarget] = {}
         self.settings = Settings()
         self.history_store: HistoryStore | None = None
         try:
@@ -168,6 +178,7 @@ class MainWindow(QMainWindow):
             pass
         self.alerts = AlertManager()
         self.current_target_id: str | None = None
+        self.engine = MonitoringEngine(self.bridge.result_ready.emit, max_workers=int(self.settings.get("max_concurrent_probes")))
         self.history_count = 0
         self._build_ui()
         if self.history_store is None:
@@ -232,6 +243,33 @@ class MainWindow(QMainWindow):
         row.addWidget(self.native_ping_button)
         row.addWidget(self.export_button)
         control_box.addLayout(row)
+        multi_row = QHBoxLayout()
+        self.multi_target_input = QLineEdit()
+        self.multi_target_input.setPlaceholderText("Additional target (hostname, IP or URL)")
+        self.multi_kind = QComboBox()
+        self.multi_kind.addItems([kind.value.upper() for kind in ProbeKind])
+        self.multi_port = QLineEdit()
+        self.multi_port.setPlaceholderText("Port")
+        self.multi_port.setMaximumWidth(80)
+        self.add_multi_button = QPushButton("Add target")
+        self.add_multi_button.clicked.connect(self.add_multi_target)
+        multi_row.addWidget(self.multi_target_input, 1)
+        multi_row.addWidget(self.multi_kind)
+        multi_row.addWidget(self.multi_port)
+        multi_row.addWidget(self.add_multi_button)
+        control_box.addLayout(multi_row)
+        self.multi_target_list = QListWidget()
+        self.multi_target_list.setMaximumHeight(100)
+        control_box.addWidget(self.multi_target_list)
+        multi_actions = QHBoxLayout()
+        self.multi_pause_button = QPushButton("Pause selected")
+        self.multi_pause_button.clicked.connect(self.toggle_multi_target)
+        self.multi_remove_button = QPushButton("Remove selected")
+        self.multi_remove_button.clicked.connect(self.remove_multi_target)
+        multi_actions.addWidget(self.multi_pause_button)
+        multi_actions.addWidget(self.multi_remove_button)
+        multi_actions.addStretch()
+        control_box.addLayout(multi_actions)
         layout.addWidget(controls)
 
         hero = QFrame()
@@ -384,6 +422,84 @@ class MainWindow(QMainWindow):
         )
         self.live.setText("LIVE" if sample.reachable else "CHECK")
 
+    def add_multi_target(self) -> None:
+        address = self.multi_target_input.text().strip()
+        if not address:
+            self.status_detail.setText('Enter an additional target first.')
+            return
+        kind = ProbeKind(self.multi_kind.currentText().lower())
+        try:
+            port_value = self.multi_port.text().strip()
+            target = MonitorTarget.create(address, kind=kind, port=int(port_value) if port_value else None,
+                                          interval=float(self.settings.get('probe_interval')),
+                                          timeout=float(self.settings.get('probe_timeout')))
+            target_id = uuid.uuid5(uuid.NAMESPACE_URL,
+                f'netwatch:{kind.value}:{address.casefold()}:{target.port or ""}').hex
+            target = replace(target, target_id=target_id)
+            if target_id in self.multi_targets:
+                self.status_detail.setText('That target is already in the multi-target list.')
+                return
+            self.engine.add(target)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            self.status_detail.setText(str(exc))
+            return
+        self.multi_targets[target_id] = target
+        item = QListWidgetItem(f'{kind.value.upper()} · {address} · ACTIVE')
+        item.setData(Qt.ItemDataRole.UserRole, target_id)
+        self.multi_target_list.addItem(item)
+        self.multi_target_list.setCurrentItem(item)
+        self.status_detail.setText(f'Added {kind.value.upper()} target: {address}')
+
+    def toggle_multi_target(self) -> None:
+        item = self.multi_target_list.currentItem()
+        if item is None:
+            return
+        target_id = item.data(Qt.ItemDataRole.UserRole)
+        target = self.multi_targets.get(target_id)
+        if target is None:
+            return
+        enabled = not target.enabled
+        try:
+            self.engine.set_enabled(target_id, enabled)
+        except (KeyError, RuntimeError) as exc:
+            self.status_detail.setText(str(exc))
+            return
+        self.multi_targets[target_id] = replace(target, enabled=enabled)
+        item.setText(f'{target.kind.value.upper()} · {target.address} · {"ACTIVE" if enabled else "PAUSED"}')
+        self.multi_pause_button.setText('Pause selected' if enabled else 'Resume selected')
+
+    def remove_multi_target(self) -> None:
+        item = self.multi_target_list.currentItem()
+        if item is None:
+            return
+        target_id = item.data(Qt.ItemDataRole.UserRole)
+        self.engine.remove(target_id)
+        self.multi_targets.pop(target_id, None)
+        self.multi_target_list.takeItem(self.multi_target_list.row(item))
+        self.status_detail.setText('Target removed; its previously saved history is retained.')
+
+    def update_multi_result(self, result: ProbeResult) -> None:
+        if result.target_id not in self.multi_targets:
+            return
+        try:
+            if self.history_store is not None:
+                self.history_store.add_sample(result)
+                for alert in self.alerts.evaluate(result):
+                    self.history_store.add_event(alert.severity, alert.category, alert.message, alert.target_id)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.history_status.setText(f'Local history unavailable: {exc}')
+        for index in range(self.multi_target_list.count()):
+            item = self.multi_target_list.item(index)
+            if item.data(Qt.ItemDataRole.UserRole) == result.target_id:
+                target = self.multi_targets[result.target_id]
+                state = 'UP' if result.success else 'DOWN'
+                item.setText(f'{target.kind.value.upper()} · {target.address} · {state}')
+                break
+        if result.success:
+            self.status_detail.setText(f'{result.target} responded in {result.latency_ms:.1f} ms')
+        else:
+            self.status_detail.setText(f'{result.target}: {result.error or "No response"}')
+
     def update_traffic(self, download: float, upload: float) -> None:
         self.cards["download"].set_value(f"{download / 1024:.1f} KB/s", "interface byte counters")
         self.cards["upload"].set_value(f"{upload / 1024:.1f} KB/s", "interface byte counters")
@@ -411,6 +527,7 @@ class MainWindow(QMainWindow):
             self.status_detail.setText(f"History export failed: {exc}")
 
     def closeEvent(self, event) -> None:
+        self.engine.close(wait=False)
         if self.worker and self.worker.isRunning():
             self.worker.stop()
             if not self.worker.wait(3000):
