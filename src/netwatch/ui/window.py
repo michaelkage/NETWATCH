@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -164,18 +165,30 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("NETWATCH")
-        self.setMinimumSize(800, 620)
-        self.resize(980, 700)
+        self.setMinimumSize(720, 560)
+        self.resize(1180, 820)
         self.setStyleSheet("""
-            QMainWindow, QWidget { background:#0b100e; color:#e8f0eb; }
-            QFrame#panel, QFrame#metricCard { background:#121b17; border:1px solid #26372e; border-radius:12px; }
-            QLabel#muted, QLabel#eyebrow { color:#8fa398; }
-            QLabel#eyebrow { font-size:10px; font-weight:700; letter-spacing:1.4px; }
-            QLabel#metricValue { font-size:26px; font-weight:650; }
-            QLabel#brand { font-size:21px; font-weight:800; letter-spacing:2px; }
-            QLabel#heroValue { font-size:25px; font-weight:700; }
-            QLineEdit { background:#0b100e; border:1px solid #34483c; border-radius:8px; padding:11px; color:#e8f0eb; }
-            QPushButton { background:#00dc91; color:#07130e; border:0; border-radius:8px; padding:11px 18px; font-weight:750; }
+            QMainWindow, QWidget { background:#0b100e; color:#edf4ef; font-family:'Segoe UI'; font-size:10pt; }
+            QScrollArea { border:0; background:#0b100e; }
+            QFrame#panel, QFrame#metricCard { background:#121b17; border:1px solid #2d4035; border-radius:12px; }
+            QFrame#metricCard { min-height:112px; }
+            QLabel { background:transparent; }
+            QLabel#muted { color:#b4c4ba; font-size:9.5pt; }
+            QLabel#eyebrow { color:#a9c0b2; font-size:9pt; font-weight:700; letter-spacing:1px; }
+            QLabel#metricValue { color:#f3faf5; font-size:24px; font-weight:700; }
+            QLabel#brand { color:#f3faf5; font-size:22px; font-weight:800; letter-spacing:2px; }
+            QLabel#heroValue { color:#f3faf5; font-size:25px; font-weight:700; }
+            QLineEdit, QComboBox, QListWidget { background:#0b100e; border:1px solid #40564a; border-radius:8px; padding:9px 11px; color:#f0f6f2; selection-background-color:#176b4d; min-height:22px; }
+            QLineEdit:focus, QComboBox:focus, QListWidget:focus { border:1px solid #00dc91; }
+            QListWidget { padding:5px; }
+            QListWidget::item { padding:7px 8px; border-radius:5px; }
+            QListWidget::item:selected { background:#1d4936; color:#ffffff; }
+            QPushButton { background:#00dc91; color:#07130e; border:0; border-radius:8px; padding:9px 13px; min-height:22px; font-weight:700; }
+            QPushButton:hover { background:#35edac; }
+            QPushButton:pressed { background:#00b879; }
+            QPushButton:disabled { background:#26372e; color:#84968b; }
+            QCheckBox { color:#edf4ef; spacing:8px; }
+            QCheckBox::indicator { width:17px; height:17px; }
         """)
         self.stats = TargetStatistics()
         self.worker: MonitorWorker | None = None
@@ -218,10 +231,17 @@ class MainWindow(QMainWindow):
         return frame, box
 
     def _build_ui(self) -> None:
-        root = QWidget()
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(26, 22, 26, 22)
-        layout.setSpacing(14)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(20, 18, 20, 22)
+        layout.setSpacing(16)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+        self.setCentralWidget(scroll)
 
         header = QHBoxLayout()
         brand = QLabel("NETWATCH")
@@ -238,7 +258,12 @@ class MainWindow(QMainWindow):
         layout.addLayout(header)
 
         controls, control_box = self.panel("Probe target")
-        row = QHBoxLayout()
+        primary_grid = QGridLayout()
+        primary_grid.setHorizontalSpacing(10)
+        primary_grid.setVerticalSpacing(10)
+        primary_grid.setColumnStretch(0, 1)
+        primary_grid.setColumnStretch(1, 1)
+        primary_grid.setColumnStretch(2, 1)
         self.target_input = QLineEdit(str(self.settings.get("default_target")))
         self.target_input.setPlaceholderText("Hostname or IP address")
         self.target_input.returnPressed.connect(self.toggle_monitoring)
@@ -255,28 +280,35 @@ class MainWindow(QMainWindow):
         )
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_current_history)
-        row.addWidget(self.target_input, 1)
-        row.addWidget(self.start_button)
-        row.addWidget(self.native_ping_button)
-        row.addWidget(self.export_button)
-        control_box.addLayout(row)
-        multi_row = QHBoxLayout()
+        primary_grid.addWidget(self.target_input, 0, 0, 1, 3)
+        primary_grid.addWidget(self.start_button, 1, 0)
+        primary_grid.addWidget(self.native_ping_button, 1, 1)
+        primary_grid.addWidget(self.export_button, 1, 2)
+        control_box.addLayout(primary_grid)
+
+        multi_grid = QGridLayout()
+        multi_grid.setHorizontalSpacing(10)
+        multi_grid.setVerticalSpacing(9)
+        multi_grid.setColumnStretch(0, 2)
+        multi_grid.setColumnStretch(1, 1)
+        multi_grid.setColumnStretch(2, 1)
         self.multi_target_input = QLineEdit()
         self.multi_target_input.setPlaceholderText("Additional target (hostname, IP or URL)")
         self.multi_kind = QComboBox()
         self.multi_kind.addItems([kind.value.upper() for kind in ProbeKind])
         self.multi_port = QLineEdit()
         self.multi_port.setPlaceholderText("Port")
-        self.multi_port.setMaximumWidth(80)
+        self.multi_port.setMaximumWidth(150)
         self.add_multi_button = QPushButton("Add target")
         self.add_multi_button.clicked.connect(self.add_multi_target)
-        multi_row.addWidget(self.multi_target_input, 1)
-        multi_row.addWidget(self.multi_kind)
-        multi_row.addWidget(self.multi_port)
-        multi_row.addWidget(self.add_multi_button)
-        control_box.addLayout(multi_row)
+        multi_grid.addWidget(self.multi_target_input, 0, 0, 1, 2)
+        multi_grid.addWidget(self.multi_kind, 0, 2)
+        multi_grid.addWidget(self.multi_port, 1, 0)
+        multi_grid.addWidget(self.add_multi_button, 1, 1)
+        control_box.addLayout(multi_grid)
         self.multi_target_list = QListWidget()
-        self.multi_target_list.setMaximumHeight(100)
+        self.multi_target_list.setMinimumHeight(76)
+        self.multi_target_list.setMaximumHeight(132)
         self.multi_target_list.currentItemChanged.connect(self.select_multi_target)
         control_box.addWidget(self.multi_target_list)
         multi_actions = QHBoxLayout()
@@ -301,6 +333,8 @@ class MainWindow(QMainWindow):
         self.hero_target.setObjectName("heroValue")
         self.status_detail = QLabel("Start monitoring to collect live measurements.")
         self.status_detail.setObjectName("muted")
+        self.status_detail.setWordWrap(True)
+        self.hero_target.setWordWrap(True)
         left.addWidget(self.status)
         left.addWidget(self.hero_target)
         left.addWidget(self.status_detail)
@@ -311,8 +345,9 @@ class MainWindow(QMainWindow):
         hero_row.addWidget(self.live, 0, Qt.AlignmentFlag.AlignTop)
         layout.addWidget(hero)
 
-        grid = QGridLayout()
-        grid.setSpacing(10)
+        self.cards_grid = QGridLayout()
+        self.cards_grid.setSpacing(12)
+        self.cards_grid.setContentsMargins(0, 0, 0, 0)
         self.cards = {
             "latency": MetricCard("Latency", "—", "Round-trip time"),
             "jitter": MetricCard("Jitter", "—", "Smoothed RTT variation"),
@@ -321,9 +356,8 @@ class MainWindow(QMainWindow):
             "download": MetricCard("Download", "0 KB/s", "Interface traffic"),
             "upload": MetricCard("Upload", "0 KB/s", "Interface traffic"),
         }
-        for index, card in enumerate(self.cards.values()):
-            grid.addWidget(card, index // 3, index % 3)
-        layout.addLayout(grid)
+        self._relayout_metric_cards()
+        layout.addLayout(self.cards_grid)
 
         graph_panel, graph_box = self.panel("Latency history · last 90 probes")
         self.graph = LatencyGraph()
@@ -333,7 +367,8 @@ class MainWindow(QMainWindow):
         self.history_status.setObjectName("muted")
         layout.addWidget(self.history_status)
 
-        update_row = QHBoxLayout()
+        update_panel, update_box = self.panel("Software updates")
+        update_pref_row = QHBoxLayout()
         self.auto_update_checkbox = QCheckBox("Check for updates automatically")
         self.auto_update_checkbox.setChecked(bool(self.settings.get("check_for_updates")))
         self.auto_update_checkbox.toggled.connect(self.set_auto_update_checks)
@@ -344,17 +379,33 @@ class MainWindow(QMainWindow):
         self.view_update_button = QPushButton("View release")
         self.view_update_button.setEnabled(False)
         self.view_update_button.clicked.connect(self.open_update_release)
-        update_row.addWidget(self.auto_update_checkbox)
-        update_row.addWidget(self.update_status, 1)
-        update_row.addWidget(self.check_updates_button)
-        update_row.addWidget(self.view_update_button)
-        layout.addLayout(update_row)
+        self.update_status.setWordWrap(True)
+        update_pref_row.addWidget(self.auto_update_checkbox)
+        update_pref_row.addWidget(self.update_status, 1)
+        update_actions = QHBoxLayout()
+        update_actions.addStretch()
+        update_actions.addWidget(self.check_updates_button)
+        update_actions.addWidget(self.view_update_button)
+        update_box.addLayout(update_pref_row)
+        update_box.addLayout(update_actions)
+        layout.addWidget(update_panel)
 
         footer = QLabel("ICMP reachability and interface traffic are measured independently. Some networks block ICMP; traffic rates are not a speed test.")
         footer.setObjectName("muted")
         footer.setWordWrap(True)
         layout.addWidget(footer)
-        self.setCentralWidget(root)
+    def _relayout_metric_cards(self) -> None:
+        columns = 2 if self.width() < 940 else 3
+        while self.cards_grid.count():
+            self.cards_grid.takeAt(0)
+        for index, card in enumerate(self.cards.values()):
+            self.cards_grid.addWidget(card, index // columns, index % columns)
+        self._metric_columns = columns
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "cards_grid"):
+            self._relayout_metric_cards()
 
     def set_auto_update_checks(self, enabled: bool) -> None:
         try:

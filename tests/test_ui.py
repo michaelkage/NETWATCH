@@ -102,3 +102,23 @@ def test_selecting_target_restores_saved_latency_graph(qapp, monkeypatch):
     assert list(window.graph.values) == [14.5, None, 21.0]
     assert window.cards["latency"].value.text() == "21.0 ms"
     window.close()
+
+
+
+def test_main_window_uses_vertical_scrolling_and_responsive_metric_grid(qapp):
+    from PySide6.QtWidgets import QScrollArea
+
+    window = MainWindow()
+    assert isinstance(window.centralWidget(), QScrollArea)
+    assert window.centralWidget().widgetResizable()
+
+    window.resize(800, 650)
+    window._relayout_metric_cards()
+    assert window._metric_columns == 2
+    assert window.cards_grid.count() == 6
+
+    window.resize(1100, 800)
+    window._relayout_metric_cards()
+    assert window._metric_columns == 3
+    assert window.cards_grid.count() == 6
+    window.close()
