@@ -169,6 +169,7 @@ class MainWindow(QMainWindow):
         """)
         self.stats = TargetStatistics()
         self.worker: MonitorWorker | None = None
+        self._closing = False
         self.bridge = MonitorBridge()
         self.bridge.result_ready.connect(self.update_multi_result)
         self.multi_targets: dict[str, MonitorTarget] = {}
@@ -386,6 +387,8 @@ class MainWindow(QMainWindow):
         self.live.setText("LIVE")
 
     def update_sample(self, sample) -> None:
+        if self._closing:
+            return
         self.stats.add(sample)
         result = self.stats.snapshot()
         alert_message: str | None = None
@@ -537,6 +540,8 @@ class MainWindow(QMainWindow):
         self.status_detail.setText('Target removed; its previously saved history is retained.')
 
     def update_multi_result(self, result: ProbeResult) -> None:
+        if self._closing:
+            return
         if result.target_id not in self.multi_targets:
             return
         stats = self.multi_stats.get(result.target_id)
@@ -574,6 +579,8 @@ class MainWindow(QMainWindow):
             self.status_detail.setText(f'{result.target}: {result.error or "No response"}')
 
     def update_traffic(self, download: float, upload: float) -> None:
+        if self._closing:
+            return
         self.cards["download"].set_value(f"{download / 1024:.1f} KB/s", "interface byte counters")
         self.cards["upload"].set_value(f"{upload / 1024:.1f} KB/s", "interface byte counters")
 
@@ -600,12 +607,14 @@ class MainWindow(QMainWindow):
             self.status_detail.setText(f"History export failed: {exc}")
 
     def closeEvent(self, event) -> None:
-        self.engine.close(wait=False)
         if self.worker and self.worker.isRunning():
             self.worker.stop()
             if not self.worker.wait(3000):
+                self.status_detail.setText("Waiting for the active ICMP probe to finish…")
                 event.ignore()
                 return
+        self._closing = True
+        self.engine.close(wait=False)
         if self.history_store is not None:
             self.history_store.close()
             self.history_store = None
