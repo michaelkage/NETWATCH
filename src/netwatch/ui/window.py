@@ -4,7 +4,7 @@ import time
 from collections import deque
 
 from PySide6.QtCore import QThread, Signal, Qt
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from netwatch.core.statistics import TargetStatistics
@@ -75,17 +75,17 @@ class LatencyGraph(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         area = self.rect().adjusted(8, 10, -8, -10)
-        painter.setPen(QPen(Qt.GlobalColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
+        painter.setPen(QPen(QColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
         for row in range(1, 4):
             y = int(area.top() + area.height() * row / 4)
             painter.drawLine(int(area.left()), y, int(area.right()), y)
         valid = [v for v in self.values if v is not None]
         if not valid:
-            painter.setPen(Qt.GlobalColor(135, 153, 142))
+            painter.setPen(QColor(135, 153, 142))
             painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "Waiting for the first probe…")
             return
         ceiling = max(20.0, max(valid) * 1.25)
-        painter.setPen(QPen(Qt.GlobalColor(0, 220, 145), 2))
+        painter.setPen(QPen(QColor(0, 220, 145), 2))
         previous = None
         count = len(self.values)
         for index, value in enumerate(self.values):
