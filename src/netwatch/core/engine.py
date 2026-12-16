@@ -8,10 +8,15 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
+import logging
 from urllib.parse import urlsplit
+from typing import Self
 
 from netwatch.core.models import ProbeSample
 from netwatch.network.probe import probe_once
+
+
+logger = logging.getLogger(__name__)
 
 
 class ProbeKind(StrEnum):
@@ -43,7 +48,7 @@ class MonitorTarget:
         port: int | None = None,
         path: str = "/",
         enabled: bool = True,
-    ) -> "MonitorTarget":
+    ) -> MonitorTarget:
         value = address.strip()
         if not value:
             raise ValueError("A monitoring target is required.")
@@ -165,7 +170,7 @@ def execute_probe(target: MonitorTarget) -> ProbeResult:
             target.target_id, target.address, target.kind, now, True,
             (time.perf_counter() - started) * 1000, None, details,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - convert provider failures into failed samples
         return ProbeResult(
             target.target_id, target.address, target.kind, now, False, None,
             f"{type(exc).__name__}: {exc}",
@@ -233,9 +238,8 @@ class MonitoringEngine:
         try:
             result = future.result()
             self._callback(result)
-        except Exception:
-            # A consumer callback must not kill the scheduler thread.
-            pass
+        except Exception:  # noqa: BLE001 - isolate consumer failures from scheduler lifecycle
+            logger.exception("Monitoring result callback failed for target %s", target_id)
         self._wake.set()
 
     def _schedule(self) -> None:
@@ -278,7 +282,7 @@ class MonitoringEngine:
             self._thread.join(timeout=3)
         self._executor.shutdown(wait=wait, cancel_futures=True)
 
-    def __enter__(self) -> "MonitoringEngine":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc) -> None:

@@ -6,6 +6,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Self
 
 from netwatch.core.engine import ProbeResult
 
@@ -119,7 +120,7 @@ class HistoryStore:
         with self._lock:
             self._db.close()
 
-    def __enter__(self) -> "HistoryStore":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc) -> None:

@@ -314,7 +314,7 @@ class MainWindow(QMainWindow):
             uuid.NAMESPACE_URL, f"netwatch:icmp:{target.casefold()}"
         ).hex
         self.history_count = 0
-        self.export_button.setEnabled(True)
+        self.export_button.setEnabled(self.history_store is not None)
         try:
             self.settings.set("default_target", target)
         except (OSError, ValueError):

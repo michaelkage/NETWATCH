@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import threading
 from collections import defaultdict, deque
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
+from typing import Self
 
 from netwatch.core.alerts import AlertManager
-from netwatch.core.engine import MonitorTarget, MonitoringEngine, ProbeResult
+from netwatch.core.engine import MonitoringEngine, MonitorTarget, ProbeResult
 from netwatch.core.storage import HistoryStore
 
 
@@ -75,7 +76,7 @@ class MonitoringService:
         self.engine.close()
         self.store.close()
 
-    def __enter__(self) -> "MonitoringService":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc) -> None:
