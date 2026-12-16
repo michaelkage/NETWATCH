@@ -2,7 +2,7 @@ name: NETWATCH CI and Releases
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 # Push and pull_request events for the same branch should not consume duplicate runners.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
