@@ -530,7 +530,6 @@ class MainWindow(QMainWindow):
         self.multi_targets.pop(target_id, None)
         self.multi_stats.pop(target_id, None)
         self.multi_target_list.takeItem(self.multi_target_list.row(item))
-        self.alerts._states.pop(target_id, None)
         if self.multi_target_list.count() == 0:
             self.current_target_id = None
             self.export_button.setEnabled(False)

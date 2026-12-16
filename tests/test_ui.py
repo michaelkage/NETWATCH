@@ -80,3 +80,25 @@ def test_multi_target_result_has_initialized_statistics(qapp, monkeypatch):
     assert window.multi_stats[target_id].snapshot().received == 1
     assert window.cards["latency"].value.text() == "12.5 ms"
     window.close()
+
+
+
+def test_selecting_target_restores_saved_latency_graph(qapp, monkeypatch):
+    window = MainWindow()
+    monkeypatch.setattr(window.engine, "add", lambda _target: None)
+    monkeypatch.setattr(
+        window.history_store,
+        "history",
+        lambda _target_id, limit=1000: [
+            {"latency_ms": 14.5},
+            {"latency_ms": None},
+            {"latency_ms": 21.0},
+        ],
+    )
+    window.multi_target_input.setText("history.example")
+    window.multi_kind.setCurrentText("DNS")
+    window.add_multi_target()
+
+    assert list(window.graph.values) == [14.5, None, 21.0]
+    assert window.cards["latency"].value.text() == "21.0 ms"
+    window.close()
