@@ -6,17 +6,17 @@ A focused, cross-platform network monitor for Windows, macOS and Linux.
 
 **macOS / Linux (Bash or Zsh):**
 ```sh
-curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/feat/cross-platform-foundation/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/michaelkage/NETWATCH/feat/cross-platform-foundation/install.ps1 | iex
 ```
 
 The installer bootstraps [uv](https://docs.astral.sh/uv/) if needed, then installs NETWATCH and its Python dependencies in an isolated tool environment. Python does not need to be preinstalled. Launch from a terminal with `netwatch`.
 
-The install commands currently track the foundation branch. After it is merged, change the installer ref to `main` for the permanent release channel.
+These bootstrap links currently track the open foundation branch. Once the pull request is merged, the links can move to `main` for the permanent installation channel.
 
 ## Development
 
