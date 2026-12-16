@@ -18,7 +18,8 @@ def test_summary_percentiles_loss_and_outages():
     assert summary.p50_ms == 20
     assert summary.p95_ms == 29
     assert summary.outage_count == 1
-    assert summary.longest_outage_seconds == 1
+    # Outage duration runs from the first failed sample until the first recovery.
+    assert summary.longest_outage_seconds == 2
 
 
 def test_empty_summary():

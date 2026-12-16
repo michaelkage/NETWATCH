@@ -5,10 +5,10 @@ import threading
 import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Callable
+from urllib.parse import urlsplit
 
 from netwatch.core.models import ProbeSample
 from netwatch.network.probe import probe_once
@@ -33,20 +33,37 @@ class MonitorTarget:
     enabled: bool = True
 
     @classmethod
-    def create(cls, address: str, **kwargs) -> "MonitorTarget":
+    def create(
+        cls,
+        address: str,
+        *,
+        kind: ProbeKind | str = ProbeKind.ICMP,
+        interval: float = 1.0,
+        timeout: float = 2.0,
+        port: int | None = None,
+        path: str = "/",
+        enabled: bool = True,
+    ) -> "MonitorTarget":
         value = address.strip()
         if not value:
             raise ValueError("A monitoring target is required.")
-        interval = float(kwargs.get("interval", 1.0))
-        timeout = float(kwargs.get("timeout", 2.0))
+        try:
+            probe_kind = ProbeKind(kind)
+        except ValueError as exc:
+            raise ValueError(f"Unsupported probe type: {kind}") from exc
+        interval = float(interval)
+        timeout = float(timeout)
         if not 0.2 <= interval <= 3600:
             raise ValueError("Probe interval must be between 0.2 and 3600 seconds.")
         if not 0.1 <= timeout <= 60:
             raise ValueError("Probe timeout must be between 0.1 and 60 seconds.")
-        port = kwargs.get("port")
-        if port is not None and not 1 <= int(port) <= 65535:
-            raise ValueError("Port must be between 1 and 65535.")
-        return cls(uuid.uuid4().hex, value, **kwargs)
+        if port is not None:
+            port = int(port)
+            if not 1 <= port <= 65535:
+                raise ValueError("Port must be between 1 and 65535.")
+        if not isinstance(path, str) or not path.startswith("/"):
+            raise ValueError("HTTP path must start with '/'.")
+        return cls(uuid.uuid4().hex, value, probe_kind, interval, timeout, port, path, bool(enabled))
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +78,24 @@ class ProbeResult:
     details: dict[str, str | int | float | bool] = field(default_factory=dict)
 
 
-ProbeCallback = Callable[[ProbeResult], None]
+def _http_url(target: MonitorTarget) -> str:
+    address = target.address
+    if not address.startswith(("http://", "https://")):
+        address = "https://" + address
+    parsed = urlsplit(address)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+    ):
+        raise ValueError("HTTP targets must be valid http:// or https:// URLs without credentials or fragments.")
+    # Accessing .port validates malformed and out-of-range port values.
+    _ = parsed.port
+    if target.path != "/":
+        address = address.rstrip("/") + "/" + target.path.lstrip("/")
+    return address
 
 
 def execute_probe(target: MonitorTarget) -> ProbeResult:
@@ -89,16 +123,15 @@ def execute_probe(target: MonitorTarget) -> ProbeResult:
         elif target.kind is ProbeKind.HTTP:
             import urllib.error
             import urllib.request
-            url = target.address
-            if not url.startswith(("http://", "https://")):
-                url = "https://" + url
-            if target.path != "/":
-                url = url.rstrip("/") + "/" + target.path.lstrip("/")
-            request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "NETWATCH/0.2"})
+            url = _http_url(target)
+            request = urllib.request.Request(
+                url, method="HEAD", headers={"User-Agent": "NETWATCH/0.2"}
+            )
             try:
                 with urllib.request.urlopen(request, timeout=target.timeout) as response:
                     status = int(response.status)
             except urllib.error.HTTPError as exc:
+                # A 4xx response still proves the server is reachable.
                 status = int(exc.code)
             details = {"http_status": status, "url": url}
             if status >= 500:
@@ -120,18 +153,22 @@ def execute_probe(target: MonitorTarget) -> ProbeResult:
 class MonitoringEngine:
     """Schedules independent sessions and prevents overlapping probes per target."""
 
-    def __init__(self, callback: ProbeCallback, max_workers: int = 8) -> None:
+    def __init__(self, callback, max_workers: int = 8) -> None:
         if max_workers < 1:
             raise ValueError("max_workers must be positive")
         self._callback = callback
-        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="netwatch-probe")
+        self._executor = ThreadPoolExecutor(
+            max_workers=max_workers, thread_name_prefix="netwatch-probe"
+        )
         self._targets: dict[str, MonitorTarget] = {}
         self._next_due: dict[str, float] = {}
         self._active: set[str] = set()
         self._lock = threading.RLock()
         self._wake = threading.Event()
         self._closed = False
-        self._thread = threading.Thread(target=self._schedule, name="netwatch-scheduler", daemon=True)
+        self._thread = threading.Thread(
+            target=self._schedule, name="netwatch-scheduler", daemon=True
+        )
         self._thread.start()
 
     def add(self, target: MonitorTarget) -> None:
@@ -151,11 +188,9 @@ class MonitoringEngine:
 
     def set_enabled(self, target_id: str, enabled: bool) -> None:
         with self._lock:
+            self._ensure_open()
             target = self._targets[target_id]
-            self._targets[target_id] = MonitorTarget(
-                **{**{field: getattr(target, field) for field in target.__dataclass_fields__},
-                   "enabled": enabled}
-            )
+            self._targets[target_id] = replace(target, enabled=bool(enabled))
             self._next_due[target_id] = time.monotonic()
         self._wake.set()
 
@@ -171,22 +206,24 @@ class MonitoringEngine:
         with self._lock:
             self._active.discard(target_id)
             target = self._targets.get(target_id)
-            if target is not None:
+            if target is not None and not self._closed:
                 self._next_due[target_id] = time.monotonic() + target.interval
         try:
             result = future.result()
             self._callback(result)
         except Exception:
-            # A UI callback must not kill the scheduler.
+            # A consumer callback must not kill the scheduler thread.
             pass
         self._wake.set()
 
     def _schedule(self) -> None:
-        while not self._closed:
-            now = time.monotonic()
-            due: list[MonitorTarget] = []
-            next_wait = 1.0
+        while True:
             with self._lock:
+                if self._closed:
+                    return
+                now = time.monotonic()
+                due: list[MonitorTarget] = []
+                next_wait = 1.0
                 for target_id, target in self._targets.items():
                     if not target.enabled or target_id in self._active:
                         continue
@@ -197,8 +234,15 @@ class MonitoringEngine:
                     else:
                         next_wait = min(next_wait, deadline - now)
             for target in due:
-                future = self._executor.submit(execute_probe, target)
-                future.add_done_callback(lambda f, tid=target.target_id: self._completed(tid, f))
+                try:
+                    future = self._executor.submit(execute_probe, target)
+                except RuntimeError:
+                    with self._lock:
+                        self._active.discard(target.target_id)
+                    continue
+                future.add_done_callback(
+                    lambda completed, tid=target.target_id: self._completed(tid, completed)
+                )
             self._wake.wait(max(0.02, next_wait))
             self._wake.clear()
 
