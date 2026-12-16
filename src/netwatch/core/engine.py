@@ -1,6 +1,7 @@
 """Concurrent, UI-independent monitoring sessions."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
@@ -8,9 +9,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-import logging
-from urllib.parse import urlsplit
 from typing import Self
+from urllib.parse import urlsplit
 
 from netwatch.core.models import ProbeSample
 from netwatch.network.probe import probe_once
@@ -238,7 +238,7 @@ class MonitoringEngine:
         try:
             result = future.result()
             self._callback(result)
-        except Exception:  # noqa: BLE001 - isolate consumer failures from scheduler lifecycle
+        except Exception:
             logger.exception("Monitoring result callback failed for target %s", target_id)
         self._wake.set()
 
