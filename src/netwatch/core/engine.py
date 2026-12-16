@@ -15,7 +15,6 @@ from urllib.parse import urlsplit
 from netwatch.core.models import ProbeSample
 from netwatch.network.probe import probe_once
 
-
 logger = logging.getLogger(__name__)
 
 

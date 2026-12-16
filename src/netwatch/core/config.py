@@ -9,7 +9,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-
 DEFAULTS: dict[str, Any] = {
     "probe_interval": 1.0,
     "probe_timeout": 2.0,
