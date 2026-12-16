@@ -27,5 +27,5 @@ def test_dns_diagnostics_does_not_change_global_socket_timeout():
 
 @pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), float("-inf"), True, None])
 def test_dns_diagnostics_rejects_non_finite_or_non_positive_timeout(timeout):
-    with pytest.raises(ValueError, match="finite positive"):
+    with pytest.raises((TypeError, ValueError), match="finite positive"):
         resolve_dns("localhost", timeout=timeout)

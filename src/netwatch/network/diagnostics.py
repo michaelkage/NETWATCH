@@ -25,7 +25,7 @@ def resolve_dns(hostname: str, timeout: float = 3.0) -> DiagnosticResult:
     if not isinstance(hostname, str) or not hostname.strip() or any(ch.isspace() for ch in hostname):
         raise ValueError("Enter a valid hostname.")
     if isinstance(timeout, bool):
-        raise ValueError("DNS timeout must be a finite positive number.")
+        raise TypeError("DNS timeout must be a finite positive number.")
     try:
         timeout = float(timeout)
     except (TypeError, ValueError, OverflowError) as exc:
