@@ -14,12 +14,12 @@ rm -rf "${PACKAGE_ROOT}" "${OUTPUT}"
 # declares the corresponding system libraries as package dependencies.
 while IFS= read -r -d '' elf; do
     report="$(ldd "${elf}" 2>&1 || true)"
-    missing="$(printf '%s\\n' "${report}" | grep 'not found' || true)"
+    missing="$(printf '%s\n' "${report}" | grep 'not found' || true)"
     if [[ -n "${missing}" ]]; then
-        printf 'Unresolved shared-library dependency in %s:\\n%s\\n' "${elf}" "${missing}" >&2
+        printf 'Unresolved shared-library dependency in %s:\n%s\n' "${elf}" "${missing}" >&2
         exit 1
     fi
-done < <(find "${ROOT_DIR}/dist/Netwatch" -type f \\( -name 'Netwatch' -o -name '*.so' -o -name '*.so.*' \\) -print0)
+done < <(find "${ROOT_DIR}/dist/Netwatch" -type f \( -name 'Netwatch' -o -name '*.so' -o -name '*.so.*' \) -print0)
 
 install -d "${APP_DIR}" "${PACKAGE_ROOT}/usr/bin" "${PACKAGE_ROOT}/usr/share/applications" "${PACKAGE_ROOT}/DEBIAN"
 cp -a "${ROOT_DIR}/dist/Netwatch/." "${APP_DIR}/"
