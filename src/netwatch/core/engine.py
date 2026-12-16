@@ -79,9 +79,11 @@ class ProbeResult:
 
 
 def _http_url(target: MonitorTarget) -> str:
-    address = target.address
-    if not address.startswith(("http://", "https://")):
-        address = "https://" + address
+    raw = target.address
+    supplied = urlsplit(raw)
+    if supplied.scheme and supplied.scheme.lower() not in {"http", "https"}:
+        raise ValueError("HTTP targets only support http:// and https:// URLs.")
+    address = raw if supplied.scheme else "https://" + raw
     parsed = urlsplit(address)
     if (
         parsed.scheme not in {"http", "https"}
@@ -93,6 +95,26 @@ def _http_url(target: MonitorTarget) -> str:
         raise ValueError("HTTP targets must be valid http:// or https:// URLs without credentials or fragments.")
     # Accessing .port validates malformed and out-of-range port values.
     _ = parsed.port
+    hostname = parsed.hostname or ""
+    if not hostname:
+        raise ValueError("HTTP target must include a hostname.")
+    try:
+        import ipaddress
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        labels = hostname.rstrip(".").split(".")
+        if (
+            len(hostname) > 253
+            or any(
+                not label
+                or len(label) > 63
+                or label.startswith("-")
+                or label.endswith("-")
+                or not all(ch.isalnum() or ch == "-" for ch in label)
+                for label in labels
+            )
+        ):
+            raise ValueError("HTTP target contains an invalid hostname.")
     if target.path != "/":
         address = address.rstrip("/") + "/" + target.path.lstrip("/")
     return address

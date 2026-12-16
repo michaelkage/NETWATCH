@@ -18,7 +18,7 @@ def test_reject_invalid_target_configuration():
         MonitorTarget.create("example.com", path="relative")
 
 
-@pytest.mark.parametrize("address", ["file:///etc/passwd", "ftp://example.com", "https://user:pass@example.com"])
+@pytest.mark.parametrize("address", ["file:///etc/passwd", "ftp://example.com", "https://user:pass@example.com", "***example.com"])
 def test_http_probe_rejects_non_http_or_credential_urls(address):
     target = MonitorTarget.create(address, kind=ProbeKind.HTTP)
     result = execute_probe(target)
