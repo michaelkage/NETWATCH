@@ -43,3 +43,26 @@ def test_malformed_values_fall_back_to_safe_defaults(tmp_path):
     assert settings.get("minimize_to_tray") is False
     assert settings.get("selected_interface") is None
     assert settings.get("theme") == "dark"
+
+
+
+def test_update_settings_defaults_and_round_trip(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    assert settings.get("check_for_updates") is True
+    assert settings.get("last_update_check") == 0.0
+    settings.set("check_for_updates", False)
+    settings.set("last_update_check", 1234.5)
+    loaded = Settings(settings.path)
+    assert loaded.get("check_for_updates") is False
+    assert loaded.get("last_update_check") == 1234.5
+
+
+def test_invalid_update_settings_fall_back_to_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "check_for_updates": "yes",
+        "last_update_check": float("nan"),
+    }))
+    settings = Settings(path)
+    assert settings.get("check_for_updates") is True
+    assert settings.get("last_update_check") == 0.0

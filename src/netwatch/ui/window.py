@@ -7,9 +7,10 @@ from collections import deque
 from dataclasses import replace
 
 import psutil
-from PySide6.QtCore import QObject, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from netwatch import __version__
 from netwatch.core.alerts import AlertManager
 from netwatch.core.config import Settings
 from netwatch.core.engine import MonitoringEngine, MonitorTarget, ProbeKind, ProbeResult
@@ -33,6 +35,7 @@ from netwatch.core.export import export_history
 from netwatch.core.models import ProbeSample
 from netwatch.core.statistics import TargetStatistics
 from netwatch.core.storage import HistoryStore
+from netwatch.core.updater import check_for_update
 from netwatch.network.interfaces import default_interface_name, interface_counters
 from netwatch.network.native_ping import open_native_ping
 from netwatch.network.probe import probe_once
@@ -87,6 +90,13 @@ class MonitorWorker(QThread):
                 previous = None
 
             self._stop_event.wait(max(0.0, self.interval - (time.monotonic() - started)))
+
+
+class UpdateCheckWorker(QThread):
+    result_ready = Signal(object)
+
+    def run(self) -> None:
+        self.result_ready.emit(check_for_update(__version__))
 
 
 class MetricCard(QFrame):
@@ -169,6 +179,8 @@ class MainWindow(QMainWindow):
         """)
         self.stats = TargetStatistics()
         self.worker: MonitorWorker | None = None
+        self.update_worker: UpdateCheckWorker | None = None
+        self.latest_release_url: str | None = None
         self._closing = False
         self.bridge = MonitorBridge()
         self.bridge.result_ready.connect(self.update_multi_result)
@@ -193,6 +205,7 @@ class MainWindow(QMainWindow):
                 self.history_store.prune(int(self.settings.get("history_retention_days")))
             except (OSError, sqlite3.Error, ValueError):
                 self.status_detail.setText("History retention cleanup could not be completed.")
+        self._maybe_check_for_updates()
 
     def panel(self, title: str) -> tuple[QFrame, QVBoxLayout]:
         frame = QFrame()
@@ -320,11 +333,86 @@ class MainWindow(QMainWindow):
         self.history_status.setObjectName("muted")
         layout.addWidget(self.history_status)
 
+        update_row = QHBoxLayout()
+        self.auto_update_checkbox = QCheckBox("Check for updates automatically")
+        self.auto_update_checkbox.setChecked(bool(self.settings.get("check_for_updates")))
+        self.auto_update_checkbox.toggled.connect(self.set_auto_update_checks)
+        self.update_status = QLabel("Update checks use GitHub Releases.")
+        self.update_status.setObjectName("muted")
+        self.check_updates_button = QPushButton("Check for updates")
+        self.check_updates_button.clicked.connect(self.check_for_updates)
+        self.view_update_button = QPushButton("View release")
+        self.view_update_button.setEnabled(False)
+        self.view_update_button.clicked.connect(self.open_update_release)
+        update_row.addWidget(self.auto_update_checkbox)
+        update_row.addWidget(self.update_status, 1)
+        update_row.addWidget(self.check_updates_button)
+        update_row.addWidget(self.view_update_button)
+        layout.addLayout(update_row)
+
         footer = QLabel("ICMP reachability and interface traffic are measured independently. Some networks block ICMP; traffic rates are not a speed test.")
         footer.setObjectName("muted")
         footer.setWordWrap(True)
         layout.addWidget(footer)
         self.setCentralWidget(root)
+
+    def set_auto_update_checks(self, enabled: bool) -> None:
+        try:
+            self.settings.set("check_for_updates", enabled)
+            self.update_status.setText(
+                "Automatic update checks are enabled."
+                if enabled
+                else "Automatic update checks are disabled."
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            self.update_status.setText(f"Could not save update preference: {exc}")
+
+    def _maybe_check_for_updates(self) -> None:
+        if not self.settings.get("check_for_updates"):
+            return
+        last_check = float(self.settings.get("last_update_check"))
+        if time.time() - last_check >= 24 * 60 * 60:
+            self.check_for_updates()
+
+    def check_for_updates(self) -> None:
+        if self.update_worker is not None and self.update_worker.isRunning():
+            return
+        self.check_updates_button.setEnabled(False)
+        self.update_status.setText("Checking GitHub Releases…")
+        try:
+            self.settings.set("last_update_check", time.time())
+        except (OSError, TypeError, ValueError):
+            pass
+        worker = UpdateCheckWorker(self)
+        worker.result_ready.connect(self._handle_update_check)
+        worker.finished.connect(self._update_worker_finished)
+        self.update_worker = worker
+        worker.start()
+
+    def _handle_update_check(self, result) -> None:
+        if self._closing:
+            return
+        self.latest_release_url = result.release_url
+        self.view_update_button.setEnabled(
+            result.status == "available" and bool(result.release_url)
+        )
+        if result.status == "available":
+            self.update_status.setText(
+                f"NETWATCH {result.latest_version} is available "
+                f"(installed: {result.current_version})."
+            )
+        elif result.status == "current":
+            self.update_status.setText(f"You're up to date (v{result.current_version}).")
+        else:
+            self.update_status.setText(result.message)
+
+    def _update_worker_finished(self) -> None:
+        self.update_worker = None
+        self.check_updates_button.setEnabled(True)
+
+    def open_update_release(self) -> None:
+        if self.latest_release_url:
+            QDesktopServices.openUrl(QUrl(self.latest_release_url))
 
     def open_native_ping_terminal(self) -> None:
         try:
@@ -626,6 +714,11 @@ class MainWindow(QMainWindow):
             self.worker.stop()
             if not self.worker.wait(3000):
                 self.status_detail.setText("Waiting for the active ICMP probe to finish…")
+                event.ignore()
+                return
+        if self.update_worker is not None and self.update_worker.isRunning():
+            if not self.update_worker.wait(6000):
+                self.status_detail.setText("Waiting for the update check to finish…")
                 event.ignore()
                 return
         self._closing = True
