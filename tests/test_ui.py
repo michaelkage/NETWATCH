@@ -63,6 +63,17 @@ def test_orbit_provider_selection_updates_default_target(qapp, monkeypatch):
     window.close()
 
 
+def test_orbit_animation_only_runs_while_monitoring(qapp):
+    window = MainWindow()
+    assert not window.orbit.timer.isActive()
+
+    window.orbit.set_running(True)
+    assert window.orbit.timer.isActive()
+
+    window.orbit.set_running(False)
+    assert not window.orbit.timer.isActive()
+    window.close()
+
 
 def test_multi_target_result_has_initialized_statistics(qapp, monkeypatch):
     from datetime import UTC, datetime
@@ -94,7 +105,6 @@ def test_multi_target_result_has_initialized_statistics(qapp, monkeypatch):
     window.close()
 
 
-
 def test_selecting_target_restores_saved_latency_graph(qapp, monkeypatch):
     window = MainWindow()
     monkeypatch.setattr(window.engine, "add", lambda _target: None)
@@ -114,7 +124,6 @@ def test_selecting_target_restores_saved_latency_graph(qapp, monkeypatch):
     assert list(window.graph.values) == [14.5, None, 21.0]
     assert window.cards["latency"].value.text() == "21.0 ms"
     window.close()
-
 
 
 def test_main_window_uses_vertical_scrolling_and_responsive_metric_grid(qapp):
