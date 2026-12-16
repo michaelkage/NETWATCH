@@ -1,6 +1,16 @@
+import threading
+import time
+from datetime import UTC, datetime
+
 import pytest
 
-from netwatch.core.engine import MonitorTarget, ProbeKind, execute_probe
+from netwatch.core.engine import (
+    MonitorTarget,
+    MonitoringEngine,
+    ProbeKind,
+    ProbeResult,
+    execute_probe,
+)
 
 
 def test_target_validation_and_kind_normalization():
@@ -25,12 +35,6 @@ def test_http_probe_rejects_non_http_or_credential_urls(address):
     assert not result.success
     assert "ValueError" in result.error
 
-
-import threading
-import time
-from datetime import UTC, datetime
-
-from netwatch.core.engine import MonitoringEngine, ProbeResult
 
 
 def test_engine_never_overlaps_probes_for_one_target(monkeypatch):
