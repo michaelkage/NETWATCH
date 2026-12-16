@@ -158,6 +158,19 @@ jobs:
           if ($remove.ExitCode -ne 0) { throw "Uninstaller exited with $($remove.ExitCode)" }
           if (Test-Path $app) { throw "Application files remain after uninstall" }
 
+      - name: Stamp macOS application version
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          plist="dist/Netwatch.app/Contents/Info.plist"
+          test -f "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NETWATCH_VERSION" "$plist" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $NETWATCH_VERSION" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NETWATCH_VERSION" "$plist" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $NETWATCH_VERSION" "$plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$NETWATCH_VERSION"
+
       - name: Archive macOS application
         if: runner.os == 'macOS'
         run: ditto -c -k --sequesterRsrc --keepParent dist/Netwatch.app NETWATCH-macos-native.zip
