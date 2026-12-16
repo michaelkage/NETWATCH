@@ -2,7 +2,25 @@
 
 A focused, cross-platform network monitor for Windows, macOS and Linux.
 
-## One-command installation
+## Prebuilt packages
+
+The CI pipeline produces these packages for the supported x64 platforms:
+
+| Platform | Installer | Fallback archive |
+|---|---|---|
+| Windows x64 | `NETWATCH-windows-x64-Setup.exe` (Inno Setup) | `NETWATCH-windows-x64.zip` |
+| macOS Intel x64 | `NETWATCH-macos-native.dmg` | `NETWATCH-macos-native.zip` |
+| Linux amd64 | `NETWATCH-linux-x64.deb` | `NETWATCH-linux-x64.tar.gz` |
+
+For pull requests and branch builds, download the files from the workflow's **Artifacts** section. Tagged GitHub Releases receive the package files automatically.
+
+**Platform notes**
+- Windows setup installs NETWATCH for all users, creates a Start-menu shortcut and includes an uninstaller. A desktop shortcut is optional.
+- The macOS DMG contains `NETWATCH.app` and an Applications shortcut. This build targets Intel x64; Apple Silicon has not yet been built natively.
+- The Debian package targets amd64 and is built on Ubuntu 22.04 as its compatibility baseline. It declares the Qt/X11 runtime dependencies required by the desktop application.
+- The current packages are not code-signed. The macOS app is not notarized, so Gatekeeper may show an unidentified-developer warning. Windows SmartScreen may also show a reputation warning.
+
+## One-command installation (Python tool fallback)
 
 **macOS / Linux (Bash or Zsh):**
 ```sh
@@ -38,6 +56,7 @@ An ICMP failure is not proof that the internet is offline; some networks and hos
 - `netwatch.core`: platform-independent measurements and statistics.
 - `netwatch.network`: probes and interface discovery.
 - `netwatch.ui`: shared PySide6 interface.
+- `packaging/`: native installer definitions and build scripts.
 - `tests`: deterministic tests without live network access.
 
-Multi-target monitoring, DNS/route/HTTP diagnostics, speed testing, alerts, persistent history, and signed native installers remain future work.
+Multi-target monitoring, DNS/route/HTTP diagnostics, speed testing, alerts, persistent history, signed installers, Apple Silicon-native packaging, and Linux formats beyond Debian remain future work.
