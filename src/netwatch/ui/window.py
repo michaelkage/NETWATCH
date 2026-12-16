@@ -4,6 +4,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from dataclasses import replace
 
 import psutil
 from PySide6.QtCore import QObject, Qt, QThread, Signal
