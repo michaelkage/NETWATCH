@@ -153,8 +153,8 @@ def test_traffic_graph_records_download_and_upload_samples(qapp):
 
     assert list(window.traffic_graph.download) == [2048.0]
     assert list(window.traffic_graph.upload) == [1024.0]
-    assert window.cards["download"].value.text() == "2.0 KB/s"
-    assert window.cards["upload"].value.text() == "1.0 KB/s"
+    assert window.cards["download"].value.text() == "2.0 KiB/s"
+    assert window.cards["upload"].value.text() == "1.0 KiB/s"
     window.close()
 
 

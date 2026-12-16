@@ -123,15 +123,11 @@ class MetricCard(QFrame):
 
 
 class LatencyGraph(QWidget):
-    """Latency history with an explicit millisecond scale and sample direction."""
-
     def __init__(self) -> None:
         super().__init__()
         self.values: deque[float | None] = deque(maxlen=90)
-        self.setMinimumHeight(190)
+        self.setMinimumHeight(170)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setAccessibleName("Latency history chart")
-        self.setToolTip("Round-trip probe latency in milliseconds. Gaps indicate probes with no response.")
 
     def add_sample(self, value: float | None) -> None:
         self.values.append(value)
@@ -141,30 +137,17 @@ class LatencyGraph(QWidget):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        area = self.rect().adjusted(54, 12, -12, -28)
-        valid = [value for value in self.values if value is not None]
-        ceiling = max(20.0, max(valid) * 1.25) if valid else 20.0
-
+        area = self.rect().adjusted(8, 10, -8, -10)
         painter.setPen(QPen(QColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
-        for fraction in (0.0, 0.5, 1.0):
-            y = int(area.bottom() - fraction * area.height())
+        for row in range(1, 4):
+            y = int(area.top() + area.height() * row / 4)
             painter.drawLine(int(area.left()), y, int(area.right()), y)
-            painter.setPen(QColor(153, 174, 160))
-            painter.drawText(0, y - 9, 45, 18, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                             f"{ceiling * fraction:.0f} ms")
-            painter.setPen(QPen(QColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
-
-        painter.setPen(QColor(153, 174, 160))
-        painter.drawText(int(area.left()), self.height() - 22, 100, 16,
-                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "OLDEST")
-        painter.drawText(int(area.right()) - 100, self.height() - 22, 100, 16,
-                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "LATEST")
-
+        valid = [v for v in self.values if v is not None]
         if not valid:
             painter.setPen(QColor(135, 153, 142))
             painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "Waiting for the first probe…")
             return
-
+        ceiling = max(20.0, max(valid) * 1.25)
         painter.setPen(QPen(QColor(0, 220, 145), 2))
         previous = None
         count = len(self.values)
@@ -172,34 +155,22 @@ class LatencyGraph(QWidget):
             if value is None:
                 previous = None
                 continue
-            point = (
-                int(area.left() + area.width() * index / max(1, count - 1)),
-                int(area.bottom() - min(value, ceiling) / ceiling * area.height()),
-            )
-            if previous is not None:
+            point = (int(area.left() + area.width() * index / max(1, count - 1)),
+                     int(area.bottom() - value / ceiling * area.height()))
+            if previous:
                 painter.drawLine(previous[0], previous[1], point[0], point[1])
             previous = point
 
 
 class TrafficGraph(QWidget):
-    """Rolling interface throughput chart; values are measured in bytes per second."""
+    """Lightweight rolling download/upload throughput chart."""
 
     def __init__(self) -> None:
         super().__init__()
         self.download: deque[float] = deque(maxlen=60)
         self.upload: deque[float] = deque(maxlen=60)
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(120)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setAccessibleName("Network interface throughput chart")
-        self.setToolTip("Download and upload rates from interface byte counters. This is not an internet speed test.")
-
-    @staticmethod
-    def format_rate(value: float) -> str:
-        if value >= 1024 * 1024:
-            return f"{value / (1024 * 1024):.1f} MiB/s"
-        if value >= 1024:
-            return f"{value / 1024:.1f} KiB/s"
-        return f"{value:.0f} B/s"
 
     def add_sample(self, download: float, upload: float) -> None:
         self.download.append(max(0.0, download))
@@ -210,29 +181,16 @@ class TrafficGraph(QWidget):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        area = self.rect().adjusted(74, 10, -12, -28)
-        peak = max((*self.download, *self.upload), default=0.0)
-        ceiling = max(1024.0, peak * 1.2)
-
+        area = self.rect().adjusted(8, 8, -8, -8)
         painter.setPen(QPen(QColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
-        for fraction in (0.0, 0.5, 1.0):
-            y = int(area.bottom() - fraction * area.height())
+        for row in range(1, 3):
+            y = int(area.top() + area.height() * row / 3)
             painter.drawLine(int(area.left()), y, int(area.right()), y)
-            painter.setPen(QColor(153, 174, 160))
-            painter.drawText(0, y - 9, 66, 18, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                             self.format_rate(ceiling * fraction))
-            painter.setPen(QPen(QColor(48, 64, 55), 1, Qt.PenStyle.DotLine))
-
-        painter.setPen(QColor(153, 174, 160))
-        painter.drawText(int(area.left()), self.height() - 22, 100, 16,
-                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "OLDER")
-        painter.drawText(int(area.right()) - 100, self.height() - 22, 100, 16,
-                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "NOW")
-
         if not self.download:
             painter.setPen(QColor(135, 153, 142))
             painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "Traffic activity will appear here.")
             return
+        ceiling = max(1024.0, max((*self.download, *self.upload)) * 1.2)
 
         for values, color in (
             (self.download, QColor("#00dc91")),
@@ -244,7 +202,7 @@ class TrafficGraph(QWidget):
             for index, value in enumerate(values):
                 point = (
                     int(area.left() + area.width() * index / max(1, count - 1)),
-                    int(area.bottom() - min(value, ceiling) / ceiling * area.height()),
+                    int(area.bottom() - value / ceiling * area.height()),
                 )
                 if previous is not None:
                     painter.drawLine(previous[0], previous[1], point[0], point[1])
@@ -455,14 +413,13 @@ class MainWindow(QMainWindow):
         self._relayout_metric_cards()
         layout.addLayout(self.cards_grid)
 
-        graph_panel, graph_box = self.panel("Probe latency · milliseconds · last 90 probes")
+        graph_panel, graph_box = self.panel("Latency history · last 90 probes")
         self.graph = LatencyGraph()
         graph_box.addWidget(self.graph)
         layout.addWidget(graph_panel, 1)
 
-        traffic_panel, traffic_box = self.panel("Interface throughput · bytes per second · last 60 samples")
-        traffic_legend = QLabel("● DOWNLOAD     ● UPLOAD")
-        traffic_legend.setStyleSheet("color:#b4c4ba;")
+        traffic_panel, traffic_box = self.panel("Network traffic · rolling throughput")
+        traffic_legend = QLabel("DOWNLOAD  ━  UPLOAD  ━")
         traffic_legend.setObjectName("muted")
         traffic_box.addWidget(traffic_legend)
         self.traffic_graph = TrafficGraph()
@@ -864,8 +821,8 @@ class MainWindow(QMainWindow):
     def update_traffic(self, download: float, upload: float) -> None:
         if self._closing:
             return
-        self.cards["download"].set_value(TrafficGraph.format_rate(download), "all-interface download rate")
-        self.cards["upload"].set_value(TrafficGraph.format_rate(upload), "all-interface upload rate")
+        self.cards["download"].set_value(f"{download / 1024:.1f} KB/s", "interface byte counters")
+        self.cards["upload"].set_value(f"{upload / 1024:.1f} KB/s", "interface byte counters")
         self.traffic_graph.add_sample(download, upload)
 
     def export_current_history(self) -> None:
