@@ -61,6 +61,21 @@ class MainActivity : ComponentActivity() {
         if (granted || Build.VERSION.SDK_INT < 33) startMonitoring()
         else status = "ALLOW NOTIFICATIONS FOR BACKGROUND MONITORING"
     }
+    private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            historyExecutor.execute {
+                val result = runCatching {
+                    val output = contentResolver.openOutputStream(uri) ?: error("Could not open destination")
+                    output.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        MonitorDatabase(applicationContext).use { database -> database.writeCsv(writer) }
+                    }
+                }
+                mainHandler.post {
+                    status = if (result.isSuccess) "CSV EXPORT COMPLETE" else "CSV EXPORT FAILED"
+                }
+            }
+        }
+    }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != MonitorService.ACTION_RESULT) return
@@ -179,8 +194,13 @@ class MainActivity : ComponentActivity() {
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("RECENT PROBES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("${filteredHistory.size} / ${historyRows.size} shown", color = Muted, fontSize = 9.sp)
+                            OutlinedButton(
+                                onClick = { exportDocument.launch("netwatch-history-${System.currentTimeMillis()}.csv") },
+                                enabled = historyCount > 0,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("EXPORT CSV", fontSize = 9.sp, color = Accent) }
                         }
+                        Text("${filteredHistory.size} / ${historyRows.size} recent samples shown • export includes full history", color = Muted, fontSize = 9.sp)
                         if (historyRows.isNotEmpty()) {
                             Row(
                                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
