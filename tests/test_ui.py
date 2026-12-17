@@ -182,3 +182,19 @@ def test_traffic_graph_formats_byte_rates_with_explicit_units(qapp):
     graph.add_sample(2048, 1024)
     assert list(graph.download) == [2048]
     assert list(graph.upload) == [1024]
+
+
+def test_dashboard_sections_stack_on_narrow_windows_and_split_on_wide(qapp):
+    from PySide6.QtWidgets import QBoxLayout
+
+    window = MainWindow()
+    window.resize(800, 650)
+    window._relayout_dashboard_sections()
+    assert window.hero_row.direction() == QBoxLayout.Direction.TopToBottom
+    assert window.graph_row.direction() == QBoxLayout.Direction.TopToBottom
+
+    window.resize(1180, 820)
+    window._relayout_dashboard_sections()
+    assert window.hero_row.direction() == QBoxLayout.Direction.LeftToRight
+    assert window.graph_row.direction() == QBoxLayout.Direction.LeftToRight
+    window.close()
