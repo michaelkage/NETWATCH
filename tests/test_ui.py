@@ -153,6 +153,32 @@ def test_traffic_graph_records_download_and_upload_samples(qapp):
 
     assert list(window.traffic_graph.download) == [2048.0]
     assert list(window.traffic_graph.upload) == [1024.0]
-    assert window.cards["download"].value.text() == "2.0 KB/s"
-    assert window.cards["upload"].value.text() == "1.0 KB/s"
+    assert window.cards["download"].value.text() == "2.0 KiB/s"
+    assert window.cards["upload"].value.text() == "1.0 KiB/s"
     window.close()
+
+
+
+def test_latency_graph_exposes_millisecond_scale_and_probe_context(qapp):
+    from netwatch.ui.window import LatencyGraph
+
+    graph = LatencyGraph()
+    assert graph.minimumHeight() >= 180
+    assert "milliseconds" in graph.toolTip()
+    graph.add_sample(18.5)
+    graph.add_sample(None)
+    graph.add_sample(24.0)
+    assert list(graph.values) == [18.5, None, 24.0]
+
+
+def test_traffic_graph_formats_byte_rates_with_explicit_units(qapp):
+    from netwatch.ui.window import TrafficGraph
+
+    assert TrafficGraph.format_rate(512) == "512 B/s"
+    assert TrafficGraph.format_rate(2048) == "2.0 KiB/s"
+    assert TrafficGraph.format_rate(2 * 1024 * 1024) == "2.0 MiB/s"
+
+    graph = TrafficGraph()
+    graph.add_sample(2048, 1024)
+    assert list(graph.download) == [2048]
+    assert list(graph.upload) == [1024]
