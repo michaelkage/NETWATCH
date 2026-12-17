@@ -3,6 +3,7 @@ package com.michaelkage.netwatch
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -24,6 +25,8 @@ class MonitorService : Service() {
     private var targets: List<String> = listOf(DEFAULT_TARGET)
     @Volatile private var intervalSeconds = DEFAULT_INTERVAL_SECONDS
     @Volatile private var active = false
+    private val previousFailure = mutableMapOf<String, Boolean>()
+    private val previousSlow = mutableMapOf<String, Boolean>()
 
     private val probeRound = object : Runnable {
         override fun run() {
@@ -42,6 +45,7 @@ class MonitorService : Service() {
                         if (success) online++
                         val timestamp = System.currentTimeMillis()
                         database.record(endpoint.display, timestamp, success, latency, error)
+                        evaluateAlerts(endpoint.display, success, latency, error)
                         sendBroadcast(Intent(ACTION_RESULT).apply {
                             setPackage(packageName)
                             putExtra(EXTRA_HOST, endpoint.display)
@@ -123,13 +127,45 @@ class MonitorService : Service() {
     private fun sanitizeInterval(seconds: Int): Int = seconds.coerceIn(5, 60)
 
     private fun createNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(CHANNEL_ID, "NETWATCH monitoring", NotificationManager.IMPORTANCE_LOW)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val alerts = NotificationChannel(ALERT_CHANNEL_ID, "NETWATCH alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Target outage and latency threshold alerts"
+        }
+        manager.createNotificationChannel(channel)
+        manager.createNotificationChannel(alerts)
     }
 
     private fun buildNotification(message: String): Notification =
         Notification.Builder(this, CHANNEL_ID).setContentTitle("NETWATCH • ${targets.size} targets")
             .setContentText(message).setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
+
+    private fun evaluateAlerts(host: String, success: Boolean, latency: Double?, error: String?) {
+        val preferences = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val failureEnabled = preferences.getBoolean(KEY_FAILURE_ALERTS, true)
+        val latencyThreshold = preferences.getInt(KEY_LATENCY_THRESHOLD_MS, DEFAULT_LATENCY_THRESHOLD_MS).coerceIn(100, 5000)
+        val failedBefore = previousFailure.put(host, !success) ?: false
+        if (failureEnabled && !success && !failedBefore) {
+            postAlert(host, "TARGET UNREACHABLE", error ?: "Probe failed", ALERT_ID_BASE + host.hashCode().and(0x3fffffff))
+        }
+        val slowNow = success && latency != null && latency >= latencyThreshold
+        val slowBefore = previousSlow.put(host, slowNow) ?: false
+        if (preferences.getBoolean(KEY_LATENCY_ALERTS, false) && slowNow && !slowBefore) {
+            postAlert(host, "LATENCY ABOVE ${latencyThreshold} ms", String.format(java.util.Locale.US, "%.1f ms response time", latency),
+                ALERT_ID_BASE + host.hashCode().and(0x3fffffff) + 1)
+        }
+    }
+
+    private fun postAlert(host: String, title: String, message: String, id: Int) {
+        val notification = Notification.Builder(this, ALERT_CHANNEL_ID)
+            .setContentTitle("NETWATCH • $title")
+            .setContentText("$host — $message")
+            .setStyle(Notification.BigTextStyle().bigText("$host\\n$message"))
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(id, notification)
+    }
 
     private fun updateNotification(message: String) {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(message))
@@ -160,6 +196,13 @@ class MonitorService : Service() {
         const val EXTRA_HISTORY_COUNT = "history_count"
         private const val DEFAULT_TARGET = "1.1.1.1:443"
         private const val CHANNEL_ID = "netwatch_monitor"
+        private const val ALERT_CHANNEL_ID = "netwatch_alerts"
+        private const val PREFS = "netwatch_settings"
+        private const val KEY_FAILURE_ALERTS = "failure_alerts"
+        private const val KEY_LATENCY_ALERTS = "latency_alerts"
+        private const val KEY_LATENCY_THRESHOLD_MS = "latency_threshold_ms"
+        private const val DEFAULT_LATENCY_THRESHOLD_MS = 500
+        private const val ALERT_ID_BASE = 7400
         private const val NOTIFICATION_ID = 7301
         private const val CONNECT_TIMEOUT_MS = 1800
         private const val READ_TIMEOUT_MS = 2500
