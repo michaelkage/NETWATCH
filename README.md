@@ -61,7 +61,7 @@ Launch with `netwatch-tui`. The terminal edition is independent of the native An
 
 ## Android app
 
-The standalone Android app supports multiple saved targets and protocol-aware TCP, DNS resolution, and HTTPS health probes, with a foreground service, per-target status/latency, and a local SQLite probe journal. It does not require Termux. The current CI package is a debug-signed APK for sideload testing, not a production Play Store release. See [android/README.md](android/README.md) for supported target syntax and limitations.
+The standalone Android app supports multiple saved targets and protocol-aware TCP, DNS resolution, and HTTPS health probes, with a foreground service, per-target status/latency, a local SQLite probe journal, and configurable outage/latency notifications. It does not require Termux. The current CI package is a debug-signed APK for sideload testing, not a production Play Store release. See [android/README.md](android/README.md) for supported target syntax and limitations.
 
 Main-branch and manually dispatched Actions builds package `NETWATCH-android-debug.apk` together with `NETWATCH-termux-installer.sh` in the `NETWATCH-android-and-termux` artifact. Version tags matching `v*` include those assets in the GitHub Release.
 
@@ -88,4 +88,4 @@ An ICMP failure is not proof that the internet is offline; some networks and hos
 - `packaging/`: native installer definitions and build scripts.
 - `tests`: deterministic tests without live network access.
 
-Android's current protocol modes are TCP (legacy host[:port] and explicit `tcp://`), DNS lookup (`dns://hostname`), and HTTPS response checks (`https://hostname/path`). These measure different things: TCP connection establishment, system DNS resolution, and HTTPS response status respectively. Android ICMP, UDP DNS query timing, HTTP (cleartext) and configurable alert rules are not included in this milestone. Desktop speed testing, configurable alerts, signed installers, Apple Silicon-native packaging, and Linux formats beyond Debian also remain future work.
+Android's current protocol modes are TCP (legacy host[:port] and explicit `tcp://`), DNS lookup (`dns://hostname`), and HTTPS response checks (`https://hostname/path`). These measure different things: TCP connection establishment, system DNS resolution, and HTTPS response status respectively. Android ICMP, UDP DNS query timing, and HTTP (cleartext) are not included in this milestone. Desktop speed testing, configurable alerts, signed installers, Apple Silicon-native packaging, and Linux formats beyond Debian also remain future work.
