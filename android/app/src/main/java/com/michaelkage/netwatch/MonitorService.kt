@@ -18,7 +18,7 @@ class MonitorService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private val database by lazy { MonitorDatabase(applicationContext) }
-    private var targets: List<String> = listOf(DEFAULT_HOST)
+    private var targets: List<String> = listOf(DEFAULT_TARGET)
     @Volatile private var intervalSeconds = DEFAULT_INTERVAL_SECONDS
     @Volatile private var active = false
 
@@ -30,9 +30,10 @@ class MonitorService : Service() {
                 var online = 0
                 destinations.forEach { host ->
                     if (active) {
+                        val endpoint = ProbeTarget.parse(host) ?: return@forEach
                         val started = System.nanoTime()
                         val result = runCatching {
-                            Socket().use { it.connect(InetSocketAddress(host, TCP_PORT), CONNECT_TIMEOUT_MS) }
+                            Socket().use { it.connect(InetSocketAddress(endpoint.host, endpoint.port), CONNECT_TIMEOUT_MS) }
                             (System.nanoTime() - started) / 1_000_000.0
                         }
                         val success = result.isSuccess
@@ -90,7 +91,7 @@ class MonitorService : Service() {
     }
 
     private fun sanitize(values: ArrayList<String>?): List<String> =
-        values.orEmpty().map(String::trim).filter { it.isNotEmpty() && it.length <= 253 && !it.any(Char::isWhitespace) }.distinct()
+        values.orEmpty().mapNotNull { ProbeTarget.parse(it)?.display }.distinct()
 
     private fun sanitizeInterval(seconds: Int): Int = seconds.coerceIn(5, 60)
 
@@ -130,8 +131,7 @@ class MonitorService : Service() {
         const val EXTRA_ERROR = "error"
         const val EXTRA_TIMESTAMP = "timestamp"
         const val EXTRA_HISTORY_COUNT = "history_count"
-        private const val DEFAULT_HOST = "1.1.1.1"
-        private const val TCP_PORT = 443
+        private const val DEFAULT_TARGET = "1.1.1.1:443"
         private const val CHANNEL_ID = "netwatch_monitor"
         private const val NOTIFICATION_ID = 7301
         private const val CONNECT_TIMEOUT_MS = 1800
