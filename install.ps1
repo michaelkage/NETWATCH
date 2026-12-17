@@ -4,8 +4,8 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
 }
-Write-Host "Installing NETWATCH…"
-uv tool install --upgrade --force --from "git+https://github.com/michaelkage/NETWATCH.git@main" netwatch-monitor
+Write-Host "Installing NETWATCH Desktop…"
+uv tool install --upgrade --force --with "PySide6>=6.7" --from "git+https://github.com/michaelkage/NETWATCH.git@main" netwatch-monitor
 
 $netwatchBin = (uv tool dir --bin).Trim()
 if (Test-Path $netwatchBin) {
