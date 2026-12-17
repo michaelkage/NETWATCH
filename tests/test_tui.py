@@ -5,6 +5,12 @@ def test_terminal_app_accepts_multiple_targets():
     app = NetwatchTerminal(["1.1.1.1", "8.8.8.8"], interval=0.5)
     assert app.initial_targets == ["1.1.1.1", "8.8.8.8"]
     assert app.interval == 0.5
+    assert app.probe_kind.value == "tcp"
+
+
+def test_terminal_accepts_explicit_probe_kind():
+    app = NetwatchTerminal(["example.com"], probe="http")
+    assert app.probe_kind.value == "http"
 
 
 def test_terminal_cli_rejects_invalid_interval():

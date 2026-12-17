@@ -11,7 +11,6 @@ pkg update -y
 pkg install -y python git clang make
 
 echo "Installing NETWATCH terminal dependencies…"
-python -m pip install --user --upgrade pip
 python -m pip install --user --upgrade "textual>=0.80" "psutil>=5.9" "icmplib>=3.0"
 python -m pip install --user --upgrade "git+https://github.com/michaelkage/NETWATCH.git@main"
 

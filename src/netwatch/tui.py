@@ -37,10 +37,16 @@ class NetwatchTerminal(App[None]):
         ("ctrl+c", "quit", "Quit"),
     ]
 
-    def __init__(self, targets: list[str] | None = None, interval: float = 1.0) -> None:
+    def __init__(
+        self,
+        targets: list[str] | None = None,
+        interval: float = 1.0,
+        probe: ProbeKind | str = ProbeKind.TCP,
+    ) -> None:
         super().__init__()
         self.initial_targets = targets or []
         self.interval = interval
+        self.probe_kind = ProbeKind(probe)
         self.service: MonitoringService | None = None
         self._target_rows: dict[str, str] = {}
         self._last_results: dict[str, ProbeResult] = {}
@@ -55,7 +61,7 @@ class NetwatchTerminal(App[None]):
             yield Button("ADD TARGET", id="add-target", variant="success")
         yield DataTable(id="monitor-table", zebra_stripes=True)
         yield Static(
-            "Add multiple targets • ICMP probes • Local SQLite history • q to quit",
+            "Add multiple targets • TCP/ICMP/DNS/HTTP probes • Local SQLite history • q to quit",
             id="help",
         )
         yield Footer()
@@ -70,7 +76,7 @@ class NetwatchTerminal(App[None]):
         database = config_path().parent / "history.sqlite3"
         self.service = MonitoringService(database, on_result=self._receive_result)
         settings = Settings()
-        addresses = self.initial_targets or [settings.get("default_target", "4.2.2.2")]
+        addresses = self.initial_targets or [settings.get("default_target", "1.1.1.1")]
         for address in addresses:
             self._add_address(address)
         self.set_interval(1.0, self._refresh_summary)
@@ -79,7 +85,7 @@ class NetwatchTerminal(App[None]):
         if self.service is None:
             return
         try:
-            target = MonitorTarget.create(address, kind=ProbeKind.ICMP, interval=self.interval)
+            target = MonitorTarget.create(address, kind=self.probe_kind, interval=self.interval, port=443 if self.probe_kind is ProbeKind.TCP else None)
             if any(item.address.casefold() == target.address.casefold()
                    for item in self.service.targets()):
                 self.query_one("#summary", Static).update(f"{address} is already being monitored.")
@@ -87,7 +93,7 @@ class NetwatchTerminal(App[None]):
             self.service.add_target(target)
             self._target_rows[target.target_id] = target.address
             self.query_one("#monitor-table", DataTable).add_row(
-                target.address, "ICMP", "WAITING", "—", "—", key=target.target_id
+                target.address, target.kind.value.upper(), "WAITING", "—", "—", key=target.target_id
             )
             self.query_one("#summary", Static).update(
                 f"MONITORING  •  {len(self.service.targets())} target(s)  •  interval {self.interval:g}s"
@@ -153,10 +159,14 @@ def main(argv: list[str] | None = None) -> int:
         "-i", "--interval", type=float, default=1.0,
         help="probe interval in seconds (default: 1.0)",
     )
+    parser.add_argument(
+        "--probe", choices=[kind.value for kind in ProbeKind], default=ProbeKind.TCP.value,
+        help="probe method (default: tcp; Termux-friendly)",
+    )
     args = parser.parse_args(argv)
     if not 0.2 <= args.interval <= 3600:
         parser.error("--interval must be between 0.2 and 3600 seconds")
-    NetwatchTerminal(args.targets, args.interval).run()
+    NetwatchTerminal(args.targets, args.interval, args.probe).run()
     return 0
 
 
