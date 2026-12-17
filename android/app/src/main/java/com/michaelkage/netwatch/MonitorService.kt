@@ -10,8 +10,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 import java.util.concurrent.Executors
 
 class MonitorService : Service() {
@@ -28,23 +31,20 @@ class MonitorService : Service() {
             val destinations = targets.toList()
             worker.execute {
                 var online = 0
-                destinations.forEach { host ->
+                destinations.forEach { configured ->
                     if (active) {
-                        val endpoint = ProbeTarget.parse(host) ?: return@forEach
+                        val endpoint = ProbeTarget.parse(configured) ?: return@forEach
                         val started = System.nanoTime()
-                        val result = runCatching {
-                            Socket().use { it.connect(InetSocketAddress(endpoint.host, endpoint.port), CONNECT_TIMEOUT_MS) }
-                            (System.nanoTime() - started) / 1_000_000.0
-                        }
+                        val result = runCatching { runProbe(endpoint) }
                         val success = result.isSuccess
                         val latency = result.getOrNull()
-                        val error = if (success) null else result.exceptionOrNull()?.message ?: "Connection failed"
+                        val error = if (success) null else result.exceptionOrNull()?.message ?: "Probe failed"
                         if (success) online++
                         val timestamp = System.currentTimeMillis()
-                        database.record(host, timestamp, success, latency, error)
+                        database.record(endpoint.display, timestamp, success, latency, error)
                         sendBroadcast(Intent(ACTION_RESULT).apply {
                             setPackage(packageName)
-                            putExtra(EXTRA_HOST, host)
+                            putExtra(EXTRA_HOST, endpoint.display)
                             putExtra(EXTRA_SUCCESS, success)
                             if (latency != null) putExtra(EXTRA_LATENCY, latency)
                             putExtra(EXTRA_ERROR, error)
@@ -61,6 +61,33 @@ class MonitorService : Service() {
                 }
             }
         }
+    }
+
+    private fun runProbe(target: ProbeTarget): Double {
+        val started = System.nanoTime()
+        when (target.protocol) {
+            ProbeProtocol.TCP -> Socket().use {
+                it.connect(InetSocketAddress(target.host, target.port), CONNECT_TIMEOUT_MS)
+            }
+            ProbeProtocol.DNS -> {
+                val addresses = InetAddress.getAllByName(target.host)
+                check(addresses.isNotEmpty()) { "DNS returned no addresses" }
+            }
+            ProbeProtocol.HTTPS -> {
+                val connection = (URL(target.url ?: error("Missing HTTPS URL")).openConnection() as HttpsURLConnection)
+                try {
+                    connection.connectTimeout = CONNECT_TIMEOUT_MS
+                    connection.readTimeout = READ_TIMEOUT_MS
+                    connection.requestMethod = "HEAD"
+                    connection.instanceFollowRedirects = true
+                    val code = connection.responseCode
+                    check(code in 200..399) { "HTTP status $code" }
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+        return (System.nanoTime() - started) / 1_000_000.0
     }
 
     override fun onCreate() {
@@ -135,6 +162,7 @@ class MonitorService : Service() {
         private const val CHANNEL_ID = "netwatch_monitor"
         private const val NOTIFICATION_ID = 7301
         private const val CONNECT_TIMEOUT_MS = 1800
+        private const val READ_TIMEOUT_MS = 2500
         private const val DEFAULT_INTERVAL_SECONDS = 5
     }
 }
