@@ -63,7 +63,11 @@ class NetwatchTerminal(App[None]):
 
     def on_mount(self) -> None:
         table = self.query_one("#monitor-table", DataTable)
-        table.add_columns("TARGET", "PROBE", "STATE", "LATENCY", "LAST RESPONSE")
+        table.add_column("TARGET", key="target")
+        table.add_column("PROBE", key="probe")
+        table.add_column("STATE", key="state")
+        table.add_column("LATENCY", key="latency")
+        table.add_column("LAST RESPONSE", key="last_response")
         database = config_path().parent / "history.sqlite3"
         self.service = MonitoringService(database, on_result=self._receive_result)
         settings = Settings()
@@ -114,9 +118,9 @@ class NetwatchTerminal(App[None]):
         latency = f"{result.latency_ms:.1f} ms" if result.latency_ms is not None else "—"
         timestamp = result.timestamp.astimezone().strftime("%H:%M:%S")
         try:
-            table.update_cell(result.target_id, "STATE", state)
-            table.update_cell(result.target_id, "LATENCY", latency)
-            table.update_cell(result.target_id, "LAST RESPONSE", timestamp)
+            table.update_cell(result.target_id, "state", state)
+            table.update_cell(result.target_id, "latency", latency)
+            table.update_cell(result.target_id, "last_response", timestamp)
         except Exception:
             # A target can be removed while its in-flight probe is completing.
             return
