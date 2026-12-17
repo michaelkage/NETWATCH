@@ -57,7 +57,13 @@ On Android, install [Termux](https://termux.dev/) from a supported distribution 
 curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install-termux.sh | bash
 ```
 
-Launch with `netwatch-tui`. The terminal edition is separate from the Android APK planned for a later release. ICMP availability can vary by Android kernel and device permissions; a missing ICMP response does not necessarily mean the internet is unavailable.
+Launch with `netwatch-tui`. The terminal edition is independent of the native Android APK. The APK is a standalone Kotlin + Jetpack Compose app and does not require Termux. ICMP availability can vary by Android kernel and device permissions; a missing ICMP response does not necessarily mean the internet is unavailable.
+
+## Android app
+
+The standalone Android app supports multiple saved targets, foreground monitoring, TCP connection timing to port 443, per-target online/offline status and latency, and a local SQLite probe journal. It does not require Termux. The current CI package is a debug-signed APK for sideload testing, not a production Play Store release. See [android/README.md](android/README.md) for build instructions and limitations.
+
+Main-branch and manually dispatched Actions builds package `NETWATCH-android-debug.apk` together with `NETWATCH-termux-installer.sh` in the `NETWATCH-android-and-termux` artifact. Version tags matching `v*` include those assets in the GitHub Release.
 
 ## Development
 
@@ -82,4 +88,4 @@ An ICMP failure is not proof that the internet is offline; some networks and hos
 - `packaging/`: native installer definitions and build scripts.
 - `tests`: deterministic tests without live network access.
 
-Multi-target monitoring, DNS/route/HTTP diagnostics, speed testing, alerts, persistent history, signed installers, Apple Silicon-native packaging, and Linux formats beyond Debian remain future work.
+On Android, multiple targets, a foreground monitoring service, TCP port 443 probes, and a persistent local SQLite probe journal are implemented. Android probe selection, in-app history browsing/export, charts, and configurable alerts remain future work. Desktop DNS/route/HTTP diagnostics, speed testing, configurable alerts, signed installers, Apple Silicon-native packaging, and Linux formats beyond Debian also remain future work.
