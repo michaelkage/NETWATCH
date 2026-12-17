@@ -10,6 +10,7 @@ import psutil
 from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -422,8 +423,8 @@ class MainWindow(QMainWindow):
 
         hero = QFrame()
         hero.setObjectName("panel")
-        hero_row = QHBoxLayout(hero)
-        hero_row.setContentsMargins(19, 15, 19, 15)
+        self.hero_row = QBoxLayout(QBoxLayout.Direction.LeftToRight, hero)
+        self.hero_row.setContentsMargins(19, 15, 19, 15)
         left = QVBoxLayout()
         self.status = QLabel("●  READY")
         self.status.setObjectName("eyebrow")
@@ -436,15 +437,15 @@ class MainWindow(QMainWindow):
         left.addWidget(self.status)
         left.addWidget(self.hero_target)
         left.addWidget(self.status_detail)
-        hero_row.addLayout(left, 1)
+        self.hero_row.addLayout(left, 1)
         self.orbit = OrbitControl()
         self.orbit.set_provider(str(self.settings.get("default_target")))
         self.orbit.power_clicked.connect(self.toggle_monitoring)
         self.orbit.provider_selected.connect(self._select_provider)
-        hero_row.addWidget(self.orbit, 2)
+        self.hero_row.addWidget(self.orbit, 2)
         self.live = QLabel("STANDBY")
         self.live.setStyleSheet("border:1px solid #34483c;border-radius:7px;padding:7px 10px;color:#8fa398;font-weight:700;")
-        hero_row.addWidget(self.live, 0, Qt.AlignmentFlag.AlignTop)
+        self.hero_row.addWidget(self.live, 0, Qt.AlignmentFlag.AlignTop)
         layout.addWidget(hero)
 
         self.cards_grid = QGridLayout()
@@ -464,7 +465,6 @@ class MainWindow(QMainWindow):
         graph_panel, graph_box = self.panel("Probe latency · milliseconds · last 90 probes")
         self.graph = LatencyGraph()
         graph_box.addWidget(self.graph)
-        layout.addWidget(graph_panel, 1)
 
         traffic_panel, traffic_box = self.panel("Interface throughput · bytes per second · last 60 samples")
         traffic_legend = QLabel("● DOWNLOAD     ● UPLOAD")
@@ -472,7 +472,12 @@ class MainWindow(QMainWindow):
         traffic_box.addWidget(traffic_legend)
         self.traffic_graph = TrafficGraph()
         traffic_box.addWidget(self.traffic_graph)
-        layout.addWidget(traffic_panel)
+
+        self.graph_row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.graph_row.setSpacing(12)
+        self.graph_row.addWidget(graph_panel, 1)
+        self.graph_row.addWidget(traffic_panel, 1)
+        layout.addLayout(self.graph_row, 1)
 
         self.history_status = QLabel("History is saved locally on this device.")
         self.history_status.setObjectName("muted")
@@ -513,6 +518,15 @@ class MainWindow(QMainWindow):
         footer.setVisible(False)
         self.advanced_toggle.toggled.connect(footer.setVisible)
         layout.addWidget(footer)
+    def _relayout_dashboard_sections(self) -> None:
+        direction = (
+            QBoxLayout.Direction.TopToBottom
+            if self.width() < 940
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.hero_row.setDirection(direction)
+        self.graph_row.setDirection(direction)
+
     def _relayout_metric_cards(self) -> None:
         columns = 2 if self.width() < 940 else 3
         while self.cards_grid.count():
@@ -525,6 +539,7 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         if hasattr(self, "cards_grid"):
             self._relayout_metric_cards()
+            self._relayout_dashboard_sections()
 
     def _select_provider(self, address: str) -> None:
         names = {server: name for name, server in OrbitControl.PROVIDERS}
