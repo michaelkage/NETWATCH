@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
     private var running by mutableStateOf(false)
     private var historyCount by mutableStateOf(0L)
     private var intervalSeconds by mutableIntStateOf(5)
+    private var failureAlerts by mutableStateOf(true)
+    private var latencyAlerts by mutableStateOf(false)
+    private var latencyThresholdMs by mutableIntStateOf(500)
     private var status by mutableStateOf("MONITORING STOPPED")
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -97,8 +100,11 @@ class MainActivity : ComponentActivity() {
         val saved = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TARGETS, null)
         targets = saved?.split("\n")?.mapNotNull { ProbeTarget.parse(it)?.display }
             ?.distinct()?.ifEmpty { listOf("1.1.1.1:443") } ?: listOf("1.1.1.1:443")
-        intervalSeconds = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_INTERVAL_SECONDS, 5).coerceIn(5, 60)
+        val preferences = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        intervalSeconds = preferences.getInt(KEY_INTERVAL_SECONDS, 5).coerceIn(5, 60)
+        failureAlerts = preferences.getBoolean(KEY_FAILURE_ALERTS, true)
+        latencyAlerts = preferences.getBoolean(KEY_LATENCY_ALERTS, false)
+        latencyThresholdMs = preferences.getInt(KEY_LATENCY_THRESHOLD_MS, 500).coerceIn(100, 5000)
         val filter = IntentFilter(MonitorService.ACTION_RESULT)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
@@ -187,6 +193,46 @@ class MainActivity : ComponentActivity() {
                                     label = { Text("${seconds}s", fontSize = 9.sp) }
                                 )
                             }
+                        }
+                        Column(
+                            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("ALERT RULES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Target failure alerts", color = Color.White, fontSize = 12.sp)
+                                    Text("Notify when a target first becomes unreachable", color = Muted, fontSize = 9.sp)
+                                }
+                                Switch(checked = failureAlerts, onCheckedChange = {
+                                    failureAlerts = it
+                                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FAILURE_ALERTS, it).apply()
+                                })
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("High latency alerts", color = Color.White, fontSize = 12.sp)
+                                    Text("Notify when successful probe latency crosses the threshold", color = Muted, fontSize = 9.sp)
+                                }
+                                Switch(checked = latencyAlerts, onCheckedChange = {
+                                    latencyAlerts = it
+                                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_LATENCY_ALERTS, it).apply()
+                                })
+                            }
+                            if (latencyAlerts) {
+                                Text("LATENCY THRESHOLD • $latencyThresholdMs ms", color = Muted, fontSize = 10.sp)
+                                Slider(
+                                    value = latencyThresholdMs.toFloat(),
+                                    onValueChange = { latencyThresholdMs = it.toInt() },
+                                    onValueChangeFinished = {
+                                        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                                            .putInt(KEY_LATENCY_THRESHOLD_MS, latencyThresholdMs).apply()
+                                    },
+                                    valueRange = 100f..5000f,
+                                    steps = 48
+                                )
+                            }
+                            Text("Alerts fire on threshold transitions, not on every probe round.", color = Muted, fontSize = 9.sp)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("MONITORED TARGETS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -353,5 +399,8 @@ class MainActivity : ComponentActivity() {
         private const val PREFS = "netwatch_settings"
         private const val KEY_TARGETS = "targets"
         private const val KEY_INTERVAL_SECONDS = "interval_seconds"
+        private const val KEY_FAILURE_ALERTS = "failure_alerts"
+        private const val KEY_LATENCY_ALERTS = "latency_alerts"
+        private const val KEY_LATENCY_THRESHOLD_MS = "latency_threshold_ms"
     }
 }
