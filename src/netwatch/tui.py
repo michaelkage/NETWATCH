@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
-from pathlib import Path
 
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal
 from textual.widgets import Button, DataTable, Footer, Header, Input, Static
+from typing import ClassVar
 
 from netwatch.core.application import MonitoringService
 from netwatch.core.config import Settings, config_path
@@ -33,7 +32,7 @@ class NetwatchTerminal(App[None]):
     DataTable { border: round #087b55; }
     """
 
-    BINDINGS = [
+    BINDINGS: ClassVar[list[tuple[str, str, str]]] = [
         ("q", "quit", "Quit"),
         ("ctrl+c", "quit", "Quit"),
     ]
@@ -117,13 +116,11 @@ class NetwatchTerminal(App[None]):
         state = "ONLINE" if result.success else "OFFLINE"
         latency = f"{result.latency_ms:.1f} ms" if result.latency_ms is not None else "—"
         timestamp = result.timestamp.astimezone().strftime("%H:%M:%S")
-        try:
-            table.update_cell(result.target_id, "state", state)
-            table.update_cell(result.target_id, "latency", latency)
-            table.update_cell(result.target_id, "last_response", timestamp)
-        except Exception:
-            # A target can be removed while its in-flight probe is completing.
+        if result.target_id not in self._target_rows:
             return
+        table.update_cell(result.target_id, "state", state)
+        table.update_cell(result.target_id, "latency", latency)
+        table.update_cell(result.target_id, "last_response", timestamp)
         self._last_results[result.target_id] = result
 
     def _refresh_summary(self) -> None:
