@@ -22,9 +22,17 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Install Android SDK platform
+        shell: bash
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager_path="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          if [ -z "$sdkmanager_path" ]; then
+            echo "Android SDK command-line tools were not found under $sdk_root" >&2
+            exit 1
+          fi
+          export PATH="$sdk_root/platform-tools:$PATH"
+          yes | "$sdkmanager_path" --licenses || true
+          "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0"
       - name: Assemble debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
         working-directory: android
