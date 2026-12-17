@@ -1,7 +1,7 @@
 name: NETWATCH Android
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "test/**"]
     paths: ["android/**", ".github/workflows/android.yml"]
   pull_request:
     paths: ["android/**", ".github/workflows/android.yml"]
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   android-debug-apk:
-    name: Build Android APK
+    name: Android unit tests and APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +33,9 @@ jobs:
           export PATH="$sdk_root/platform-tools:$PATH"
           yes | "$sdkmanager_path" --licenses || true
           "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0"
+      - name: Run Android unit tests
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+        working-directory: android
       - name: Assemble debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
         working-directory: android
