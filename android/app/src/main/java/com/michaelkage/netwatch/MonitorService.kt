@@ -3,7 +3,6 @@ package com.michaelkage.netwatch
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -146,13 +145,13 @@ class MonitorService : Service() {
         val latencyThreshold = preferences.getInt(KEY_LATENCY_THRESHOLD_MS, DEFAULT_LATENCY_THRESHOLD_MS).coerceIn(100, 5000)
         val failedBefore = previousFailure.put(host, !success) ?: false
         if (failureEnabled && !success && !failedBefore) {
-            postAlert(host, "TARGET UNREACHABLE", error ?: "Probe failed", ALERT_ID_BASE + host.hashCode().and(0x3fffffff))
+            postAlert(host, "TARGET UNREACHABLE", error ?: "Probe failed", ALERT_ID_BASE + (host.hashCode().and(0x1fffffff) * 2))
         }
         val slowNow = success && latency != null && latency >= latencyThreshold
         val slowBefore = previousSlow.put(host, slowNow) ?: false
         if (preferences.getBoolean(KEY_LATENCY_ALERTS, false) && slowNow && !slowBefore) {
             postAlert(host, "LATENCY ABOVE ${latencyThreshold} ms", String.format(java.util.Locale.US, "%.1f ms response time", latency),
-                ALERT_ID_BASE + host.hashCode().and(0x3fffffff) + 1)
+                ALERT_ID_BASE + (host.hashCode().and(0x1fffffff) * 2) + 1)
         }
     }
 
