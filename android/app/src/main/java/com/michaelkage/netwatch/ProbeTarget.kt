@@ -16,7 +16,9 @@ data class ProbeTarget(val host: String, val port: Int) {
                 val close = value.indexOf(']')
                 if (close <= 1 || close + 1 >= value.length || value[close + 1] != ':') return null
                 host = value.substring(1, close)
-                if (!host.contains(':') || !host.matches(Regex("[0-9A-Fa-f:.]+"))) return null
+                if (host.length > 45 || !host.contains(':') ||
+                    !host.matches(Regex("[0-9A-Fa-f:.]+"))
+                ) return null
                 port = value.substring(close + 2).toIntOrNull() ?: return null
             } else {
                 val separator = value.lastIndexOf(':')
@@ -28,7 +30,9 @@ data class ProbeTarget(val host: String, val port: Int) {
                     host = value
                     port = DEFAULT_PORT
                 }
-                if (host.isEmpty() || host.length > 253 || !host.matches(Regex("[A-Za-z0-9._-]+"))) return null
+                if (host.isEmpty() || host.length > 253 ||
+                    !host.matches(Regex("[A-Za-z0-9._-]+"))
+                ) return null
             }
             if (port !in 1..65535) return null
             return ProbeTarget(host, port)
