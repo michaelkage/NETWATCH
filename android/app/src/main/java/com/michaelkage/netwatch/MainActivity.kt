@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var running by mutableStateOf(false)
     private var historyCount by mutableStateOf(0L)
+    private var intervalSeconds by mutableIntStateOf(5)
     private var status by mutableStateOf("MONITORING STOPPED")
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
         val saved = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TARGETS, null)
         targets = saved?.split("\n")?.map(String::trim)?.filter(String::isNotEmpty)?.distinct()
             ?.ifEmpty { listOf("1.1.1.1") } ?: listOf("1.1.1.1")
+        intervalSeconds = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_INTERVAL_SECONDS, 5).coerceIn(5, 60)
         val filter = IntentFilter(MonitorService.ACTION_RESULT)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
@@ -163,8 +166,27 @@ class MainActivity : ComponentActivity() {
 
                         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Metric("PROBE", "TCP :443")
-                            Metric("INTERVAL", "5 sec / round")
+                            Metric("ROUND DELAY", "${intervalSeconds}s")
                             Metric("HISTORY", historyCount.toString())
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Text("ROUND DELAY", color = Muted, fontSize = 9.sp)
+                            listOf(5, 10, 15, 30, 60).forEach { seconds ->
+                                FilterChip(
+                                    selected = intervalSeconds == seconds,
+                                    onClick = {
+                                        intervalSeconds = seconds
+                                        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                                            .putInt(KEY_INTERVAL_SECONDS, seconds).apply()
+                                        if (running) updateServiceTargets()
+                                    },
+                                    label = { Text("${seconds}s", fontSize = 9.sp) }
+                                )
+                            }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("MONITORED TARGETS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -301,6 +323,7 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(this, MonitorService::class.java).apply {
             action = MonitorService.ACTION_START
             putStringArrayListExtra(MonitorService.EXTRA_TARGETS, ArrayList(targets))
+            putExtra(MonitorService.EXTRA_INTERVAL_SECONDS, intervalSeconds)
         }
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         running = true
@@ -310,6 +333,7 @@ class MainActivity : ComponentActivity() {
         startService(Intent(this, MonitorService::class.java).apply {
             action = MonitorService.ACTION_UPDATE
             putStringArrayListExtra(MonitorService.EXTRA_TARGETS, ArrayList(targets))
+            putExtra(MonitorService.EXTRA_INTERVAL_SECONDS, intervalSeconds)
         })
     }
     private fun stopMonitoring() {
@@ -328,5 +352,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val PREFS = "netwatch_settings"
         private const val KEY_TARGETS = "targets"
+        private const val KEY_INTERVAL_SECONDS = "interval_seconds"
     }
 }
