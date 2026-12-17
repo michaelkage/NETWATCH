@@ -30,12 +30,19 @@ data class ProbeTarget(val host: String, val port: Int) {
                     host = value
                     port = DEFAULT_PORT
                 }
-                if (host.isEmpty() || host.length > 253 ||
-                    !host.matches(Regex("[A-Za-z0-9._-]+"))
-                ) return null
+                if (!isValidHostname(host)) return null
             }
             if (port !in 1..65535) return null
             return ProbeTarget(host, port)
+        }
+
+        private fun isValidHostname(host: String): Boolean {
+            if (host.isEmpty() || host.length > 253) return false
+            return host.split('.').all { label ->
+                label.isNotEmpty() && label.length <= 63 &&
+                    label.first() != '-' && label.last() != '-' &&
+                    label.all { it.isLetterOrDigit() || it == '-' }
+            }
         }
 
         private const val DEFAULT_PORT = 443
