@@ -36,6 +36,29 @@ The installer bootstraps [uv](https://docs.astral.sh/uv/) if needed, then instal
 
 The installers track `main`, so fresh installations always use the current stable source.
 
+## Terminal edition and Termux
+
+The lightweight terminal dashboard shares NETWATCH's monitoring engine and does not install Qt:
+
+```sh
+python -m pip install ".[terminal]"
+netwatch-tui
+```
+
+You can monitor multiple targets at launch:
+
+```sh
+netwatch-tui --target 1.1.1.1 --target 8.8.8.8 --interval 1
+```
+
+On Android, install [Termux](https://termux.dev/) from a supported distribution source, then run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install-termux.sh | bash
+```
+
+Launch with `netwatch-tui`. The terminal edition is separate from the Android APK planned for a later release. ICMP availability can vary by Android kernel and device permissions; a missing ICMP response does not necessarily mean the internet is unavailable.
+
 ## Development
 
     python -m venv .venv
