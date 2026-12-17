@@ -19,14 +19,15 @@ GitHub Actions packages this as `NETWATCH-android-debug.apk` inside the `NETWATC
 - Native command-centre interface.
 - Add/remove multiple targets; target list persists on-device.
 - User-controlled foreground service and ongoing notification.
-- TCP connection timing to port 443, one probe per target each round.
+- TCP connection timing to each target’s configured port (443 by default), one probe per target each round.
+- Per-target ports can be entered as `example.com:443` or `192.0.2.1:8443`; host-only entries default to port 443.
 - Per-target online/offline state and latency.
 - Local SQLite probe journal that survives app/service restarts.
 
 ## Current limitations and distribution
 
-- Probe selection, history browsing/export, charts, and configurable alert rules are not implemented yet.
-- Probes currently use TCP port 443; ICMP, DNS, and HTTP probe selection are not available in this Android app.
+- ICMP, DNS, and HTTP probe selection, and configurable alert rules are not implemented yet.
+- Android currently supports TCP probes only; ICMP, DNS, and HTTP probe selection are not available.
 - Android background execution and battery restrictions still apply.
 - The declared `specialUse` foreground-service type requires policy review and justification before Google Play distribution.
 - CI builds a debug-signed APK intended for sideload testing, not a production Play Store release.
