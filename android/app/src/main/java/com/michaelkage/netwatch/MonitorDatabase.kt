@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.Writer
 
 data class HistorySample(
     val host: String,
@@ -56,4 +57,28 @@ class MonitorDatabase(context: Context) : SQLiteOpenHelper(context, "netwatch-mo
     fun sampleCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM probe_history", null).use {
         if (it.moveToFirst()) it.getLong(0) else 0L
     }
+
+    fun writeCsv(writer: Writer) {
+        writer.appendLine("host,timestamp_ms,success,latency_ms,error")
+        readableDatabase.rawQuery(
+            "SELECT host, timestamp_ms, success, latency_ms, error FROM probe_history ORDER BY timestamp_ms ASC, id ASC",
+            null
+        ).use { cursor ->
+            val hostIndex = cursor.getColumnIndexOrThrow("host")
+            val timeIndex = cursor.getColumnIndexOrThrow("timestamp_ms")
+            val successIndex = cursor.getColumnIndexOrThrow("success")
+            val latencyIndex = cursor.getColumnIndexOrThrow("latency_ms")
+            val errorIndex = cursor.getColumnIndexOrThrow("error")
+            while (cursor.moveToNext()) {
+                val host = csvField(cursor.getString(hostIndex))
+                val timestamp = cursor.getLong(timeIndex).toString()
+                val success = if (cursor.getInt(successIndex) == 1) "true" else "false"
+                val latency = if (cursor.isNull(latencyIndex)) "" else cursor.getDouble(latencyIndex).toString()
+                val error = if (cursor.isNull(errorIndex)) "" else csvField(cursor.getString(errorIndex))
+                writer.appendLine("$host,$timestamp,$success,$latency,$error")
+            }
+        }
+    }
+
+    private fun csvField(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
 }
