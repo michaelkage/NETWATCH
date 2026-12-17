@@ -137,12 +137,12 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text("Host or IP (optional :port)") }, singleLine = true,
+                            OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text("TCP host[:port] • dns://host • https://URL") }, singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                             Button(onClick = {
                                 val host = input.trim()
                                 when {
-                                    ProbeTarget.parse(host) == null -> status = "USE HOSTNAME[:PORT] OR [IPV6]:PORT (PORT 1–65535)"
+                                    ProbeTarget.parse(host) == null -> status = "USE HOST[:PORT], dns://HOST OR https://URL"
                                     targets.any { it.equals(host, true) } -> status = "TARGET ALREADY EXISTS"
                                     else -> {
                                         targets = targets + ProbeTarget.parse(host)!!.display
@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Metric("PROBE", "TCP / TARGET PORT")
+                            Metric("PROBES", targets.mapNotNull { ProbeTarget.parse(it)?.protocol }.distinct().joinToString(" / ").ifEmpty { "NONE" })
                             Metric("ROUND DELAY", "${intervalSeconds}s")
                             Metric("HISTORY", historyCount.toString())
                         }
