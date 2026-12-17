@@ -14,12 +14,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,6 +93,9 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = Background) {
                     var input by remember { mutableStateOf("") }
+                    var historyFilter by remember { mutableStateOf("ALL") }
+                    val filteredHistory = historyRows.filter { historyFilter == "ALL" || it.host == historyFilter }
+                    val latencyPoints = filteredHistory.filter { it.success && it.latency != null }.take(20).reversed()
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -172,12 +179,45 @@ class MainActivity : ComponentActivity() {
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("RECENT PROBES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("${historyRows.size} / 50", color = Muted, fontSize = 9.sp)
+                            Text("${filteredHistory.size} / ${historyRows.size} shown", color = Muted, fontSize = 9.sp)
                         }
-                        if (historyRows.isEmpty()) {
-                            Text("No probe samples yet. Start monitoring to build your local history.", color = Muted, fontSize = 11.sp)
+                        if (historyRows.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(selected = historyFilter == "ALL", onClick = { historyFilter = "ALL" }, label = { Text("ALL") })
+                                targets.forEach { host ->
+                                    FilterChip(selected = historyFilter == host, onClick = { historyFilter = host }, label = { Text(host) })
+                                }
+                            }
+                            if (latencyPoints.size >= 2) {
+                                val minLatency = latencyPoints.minOf { it.latency!! }
+                                val maxLatency = latencyPoints.maxOf { it.latency!! }
+                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(12.dp)) {
+                                    Text("LATENCY TREND • ${latencyPoints.size} SUCCESSFUL PROBES", color = Muted, fontSize = 9.sp)
+                                    Canvas(Modifier.fillMaxWidth().height(76.dp)) {
+                                        val range = (maxLatency - minLatency).coerceAtLeast(1.0)
+                                        val points = latencyPoints.mapIndexed { index, sample ->
+                                            Offset(
+                                                x = if (latencyPoints.size == 1) 0f else size.width * index / (latencyPoints.size - 1),
+                                                y = size.height - (((sample.latency!! - minLatency) / range).toFloat() * (size.height - 8f)) - 4f
+                                            )
+                                        }
+                                        points.zipWithNext().forEach { (start, end) ->
+                                            drawLine(Accent, start, end, strokeWidth = 3f, cap = StrokeCap.Round)
+                                        }
+                                    }
+                                    Text("${String.format(Locale.US, "%.1f", minLatency)}–${String.format(Locale.US, "%.1f", maxLatency)} ms • oldest → newest",
+                                        color = Muted, fontSize = 9.sp)
+                                }
+                            }
+                        }
+                        if (filteredHistory.isEmpty()) {
+                            Text(if (historyRows.isEmpty()) "No probe samples yet. Start monitoring to build your local history." else "No samples for this target yet.",
+                                color = Muted, fontSize = 11.sp)
                         } else {
-                            historyRows.forEach { sample ->
+                            filteredHistory.forEach { sample ->
                                 Row(
                                     Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
