@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">NETWATCH</string>
+    <string name="monitor_service_description">Monitors a network endpoint while the user has monitoring enabled.</string>
+</resources>
