@@ -19,6 +19,7 @@ class MonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val database by lazy { MonitorDatabase(applicationContext) }
     private var targets: List<String> = listOf(DEFAULT_HOST)
+    @Volatile private var intervalSeconds = DEFAULT_INTERVAL_SECONDS
     @Volatile private var active = false
 
     private val probeRound = object : Runnable {
@@ -54,7 +55,7 @@ class MonitorService : Service() {
                 handler.post {
                     if (active) {
                         updateNotification("$online/${destinations.size} targets online")
-                        handler.postDelayed(this, PROBE_INTERVAL_MS)
+                        handler.postDelayed(this, intervalSeconds * 1000L)
                     }
                 }
             }
@@ -70,6 +71,7 @@ class MonitorService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 targets = sanitize(intent.getStringArrayListExtra(EXTRA_TARGETS))
+                intervalSeconds = sanitizeInterval(intent.getIntExtra(EXTRA_INTERVAL_SECONDS, DEFAULT_INTERVAL_SECONDS))
                 active = true
                 val note = buildNotification("Starting • ${targets.size} targets")
                 if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -79,7 +81,8 @@ class MonitorService : Service() {
             }
             ACTION_UPDATE -> {
                 targets = sanitize(intent.getStringArrayListExtra(EXTRA_TARGETS))
-                if (targets.isEmpty()) stopSelf() else updateNotification("Monitoring ${targets.size} targets")
+                intervalSeconds = sanitizeInterval(intent.getIntExtra(EXTRA_INTERVAL_SECONDS, intervalSeconds))
+                if (targets.isEmpty()) stopSelf() else updateNotification("Monitoring ${targets.size} targets • ${intervalSeconds}s rounds")
             }
             ACTION_STOP -> stopSelf()
         }
@@ -88,6 +91,8 @@ class MonitorService : Service() {
 
     private fun sanitize(values: ArrayList<String>?): List<String> =
         values.orEmpty().map(String::trim).filter { it.isNotEmpty() && it.length <= 253 && !it.any(Char::isWhitespace) }.distinct()
+
+    private fun sanitizeInterval(seconds: Int): Int = seconds.coerceIn(5, 60)
 
     private fun createNotificationChannel() {
         val channel = NotificationChannel(CHANNEL_ID, "NETWATCH monitoring", NotificationManager.IMPORTANCE_LOW)
@@ -118,6 +123,7 @@ class MonitorService : Service() {
         const val ACTION_STOP = "com.michaelkage.netwatch.STOP"
         const val ACTION_RESULT = "com.michaelkage.netwatch.RESULT"
         const val EXTRA_TARGETS = "targets"
+        const val EXTRA_INTERVAL_SECONDS = "interval_seconds"
         const val EXTRA_HOST = "host"
         const val EXTRA_SUCCESS = "success"
         const val EXTRA_LATENCY = "latency"
@@ -129,6 +135,6 @@ class MonitorService : Service() {
         private const val CHANNEL_ID = "netwatch_monitor"
         private const val NOTIFICATION_ID = 7301
         private const val CONNECT_TIMEOUT_MS = 1800
-        private const val PROBE_INTERVAL_MS = 5000L
+        private const val DEFAULT_INTERVAL_SECONDS = 5
     }
 }
