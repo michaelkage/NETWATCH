@@ -48,7 +48,7 @@ private val Warning = Color(0xFFFFB86B)
 private data class TargetStatus(val success: Boolean, val latency: Double?, val error: String?)
 
 class MainActivity : ComponentActivity() {
-    private var targets by mutableStateOf(listOf("1.1.1.1"))
+    private var targets by mutableStateOf(listOf("1.1.1.1:443"))
     private val results = mutableStateMapOf<String, TargetStatus>()
     private val historyRows = mutableStateListOf<HistorySample>()
     private val historyExecutor = Executors.newSingleThreadExecutor()
@@ -95,8 +95,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val saved = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TARGETS, null)
-        targets = saved?.split("\n")?.map(String::trim)?.filter(String::isNotEmpty)?.distinct()
-            ?.ifEmpty { listOf("1.1.1.1") } ?: listOf("1.1.1.1")
+        targets = saved?.split("\n")?.mapNotNull { ProbeTarget.parse(it)?.display }
+            ?.distinct()?.ifEmpty { listOf("1.1.1.1:443") } ?: listOf("1.1.1.1:443")
         intervalSeconds = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(KEY_INTERVAL_SECONDS, 5).coerceIn(5, 60)
         val filter = IntentFilter(MonitorService.ACTION_RESULT)
@@ -137,15 +137,15 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text("Add host or IP") }, singleLine = true,
+                            OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text("Host or IP (optional :port)") }, singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                             Button(onClick = {
                                 val host = input.trim()
                                 when {
-                                    !validHost(host) -> status = "ENTER A VALID HOSTNAME OR IP"
+                                    ProbeTarget.parse(host) == null -> status = "USE HOSTNAME[:PORT] OR [IPV6]:PORT (PORT 1–65535)"
                                     targets.any { it.equals(host, true) } -> status = "TARGET ALREADY EXISTS"
                                     else -> {
-                                        targets = targets + host
+                                        targets = targets + ProbeTarget.parse(host)!!.display
                                         saveTargets()
                                         if (running) updateServiceTargets()
                                         input = ""
@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Metric("PROBE", "TCP :443")
+                            Metric("PROBE", "TCP / TARGET PORT")
                             Metric("ROUND DELAY", "${intervalSeconds}s")
                             Metric("HISTORY", historyCount.toString())
                         }
@@ -309,7 +309,7 @@ class MainActivity : ComponentActivity() {
         Column { Text(label, color = Muted, fontSize = 9.sp); Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
     }
 
-    private fun validHost(host: String) = host.length in 1..253 && host.none(Char::isWhitespace) && host.matches(Regex("[A-Za-z0-9._:-]+"))
+    private fun validHost(host: String) = ProbeTarget.parse(host) != null
     private fun saveTargets() {
         getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TARGETS, targets.joinToString("\n")).apply()
     }
