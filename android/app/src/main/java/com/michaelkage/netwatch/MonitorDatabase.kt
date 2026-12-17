@@ -5,6 +5,14 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
+data class HistorySample(
+    val host: String,
+    val timestamp: Long,
+    val success: Boolean,
+    val latency: Double?,
+    val error: String?
+)
+
 class MonitorDatabase(context: Context) : SQLiteOpenHelper(context, "netwatch-mobile.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE probe_history (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, timestamp_ms INTEGER NOT NULL, success INTEGER NOT NULL, latency_ms REAL, error TEXT)")
@@ -20,6 +28,31 @@ class MonitorDatabase(context: Context) : SQLiteOpenHelper(context, "netwatch-mo
         }
         writableDatabase.insert("probe_history", null, values)
     }
+
+    fun recentSamples(limit: Int = 50): List<HistorySample> {
+        val safeLimit = limit.coerceIn(1, 500)
+        return readableDatabase.rawQuery(
+            "SELECT host, timestamp_ms, success, latency_ms, error FROM probe_history ORDER BY timestamp_ms DESC, id DESC LIMIT ?",
+            arrayOf(safeLimit.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val latencyIndex = cursor.getColumnIndexOrThrow("latency_ms")
+                    val errorIndex = cursor.getColumnIndexOrThrow("error")
+                    add(
+                        HistorySample(
+                            host = cursor.getString(cursor.getColumnIndexOrThrow("host")),
+                            timestamp = cursor.getLong(cursor.getColumnIndexOrThrow("timestamp_ms")),
+                            success = cursor.getInt(cursor.getColumnIndexOrThrow("success")) == 1,
+                            latency = if (cursor.isNull(latencyIndex)) null else cursor.getDouble(latencyIndex),
+                            error = if (cursor.isNull(errorIndex)) null else cursor.getString(errorIndex)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun sampleCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM probe_history", null).use {
         if (it.moveToFirst()) it.getLong(0) else 0L
     }

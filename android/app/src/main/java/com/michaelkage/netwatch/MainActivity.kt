@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,7 +30,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 private val Background = Color(0xFF07110E)
 private val Panel = Color(0xFF101D18)
@@ -41,6 +46,9 @@ private data class TargetStatus(val success: Boolean, val latency: Double?, val 
 class MainActivity : ComponentActivity() {
     private var targets by mutableStateOf(listOf("1.1.1.1"))
     private val results = mutableStateMapOf<String, TargetStatus>()
+    private val historyRows = mutableStateListOf<HistorySample>()
+    private val historyExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var running by mutableStateOf(false)
     private var historyCount by mutableStateOf(0L)
     private var status by mutableStateOf("MONITORING STOPPED")
@@ -60,6 +68,7 @@ class MainActivity : ComponentActivity() {
             )
             historyCount = intent.getLongExtra(MonitorService.EXTRA_HISTORY_COUNT, historyCount)
             status = "${results.values.count { it.success }} / ${targets.size} TARGETS RESPONDING"
+            loadHistory()
         }
     }
 
@@ -74,6 +83,7 @@ class MainActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             registerReceiver(receiver, filter)
         }
+        loadHistory()
 
         setContent {
             MaterialTheme {
@@ -159,10 +169,56 @@ class MainActivity : ComponentActivity() {
                                 }) { Text("REMOVE", color = Warning, fontSize = 10.sp) }
                             }
                         }
-                        Text("Probe samples are stored locally on this device.", color = Muted, fontSize = 10.sp)
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("RECENT PROBES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("${historyRows.size} / 50", color = Muted, fontSize = 9.sp)
+                        }
+                        if (historyRows.isEmpty()) {
+                            Text("No probe samples yet. Start monitoring to build your local history.", color = Muted, fontSize = 11.sp)
+                        } else {
+                            historyRows.forEach { sample ->
+                                Row(
+                                    Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(sample.host, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            SimpleDateFormat("MMM d • HH:mm:ss", Locale.getDefault()).format(Date(sample.timestamp)),
+                                            color = Muted, fontSize = 9.sp
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(if (sample.success) "ONLINE" else "FAILED",
+                                            color = if (sample.success) Accent else Warning, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(sample.latency?.let { String.format(Locale.US, "%.1f ms", it) } ?: (sample.error ?: "No response"),
+                                            color = Muted, fontSize = 9.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                        Text("History is stored locally on this device (latest 50 samples shown).", color = Muted, fontSize = 10.sp)
                         Text("ANDROID • EARLY ACCESS", color = Muted, fontSize = 9.sp)
                     }
                 }
+            }
+        }
+    }
+
+    private fun loadHistory() {
+        if (historyExecutor.isShutdown) return
+        historyExecutor.execute {
+            val snapshot = runCatching {
+                MonitorDatabase(applicationContext).use { database ->
+                    database.recentSamples(50) to database.sampleCount()
+                }
+            }.getOrNull() ?: return@execute
+            mainHandler.post {
+                historyRows.clear()
+                historyRows.addAll(snapshot.first)
+                historyCount = snapshot.second
             }
         }
     }
@@ -202,7 +258,12 @@ class MainActivity : ComponentActivity() {
         results.clear()
         status = "MONITORING STOPPED"
     }
-    override fun onDestroy() { unregisterReceiver(receiver); super.onDestroy() }
+    override fun onDestroy() {
+        unregisterReceiver(receiver)
+        historyExecutor.shutdownNow()
+        mainHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
 
     companion object {
         private const val PREFS = "netwatch_settings"
