@@ -12,44 +12,52 @@ import android.os.IBinder
 import android.os.Looper
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.Locale
 import java.util.concurrent.Executors
 
 class MonitorService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
-    private var host = "1.1.1.1"
-    private var active = false
+    private val database by lazy { MonitorDatabase(applicationContext) }
+    private var targets: List<String> = listOf(DEFAULT_HOST)
+    @Volatile private var active = false
 
-    private val probe = object : Runnable {
+    private val probeRound = object : Runnable {
         override fun run() {
             if (!active) return
-            val destination = host
+            val destinations = targets.toList()
             worker.execute {
-                val started = System.nanoTime()
-                val result = runCatching {
-                    Socket().use { it.connect(InetSocketAddress(destination, 443), CONNECT_TIMEOUT_MS) }
-                    (System.nanoTime() - started) / 1_000_000.0
+                var online = 0
+                destinations.forEach { host ->
+                    if (active) {
+                        val started = System.nanoTime()
+                        val result = runCatching {
+                            Socket().use { it.connect(InetSocketAddress(host, TCP_PORT), CONNECT_TIMEOUT_MS) }
+                            (System.nanoTime() - started) / 1_000_000.0
+                        }
+                        val success = result.isSuccess
+                        val latency = result.getOrNull()
+                        val error = if (success) null else result.exceptionOrNull()?.message ?: "Connection failed"
+                        if (success) online++
+                        val timestamp = System.currentTimeMillis()
+                        database.record(host, timestamp, success, latency, error)
+                        sendBroadcast(Intent(ACTION_RESULT).apply {
+                            setPackage(packageName)
+                            putExtra(EXTRA_HOST, host)
+                            putExtra(EXTRA_SUCCESS, success)
+                            if (latency != null) putExtra(EXTRA_LATENCY, latency)
+                            putExtra(EXTRA_ERROR, error)
+                            putExtra(EXTRA_TIMESTAMP, timestamp)
+                            putExtra(EXTRA_HISTORY_COUNT, database.sampleCount())
+                        })
+                    }
                 }
-                val success = result.isSuccess
-                val elapsed = result.getOrNull()
-                val message = if (success) "TCP connection established"
-                    else (result.exceptionOrNull()?.message ?: "Connection failed")
-                sendBroadcast(Intent(ACTION_RESULT).apply {
-                    setPackage(packageName)
-                    putExtra(EXTRA_SUCCESS, success)
-                    putExtra(EXTRA_LATENCY, elapsed?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—")
-                    putExtra(EXTRA_MESSAGE, message)
-                })
                 handler.post {
                     if (active) {
-                        val note = if (success) String.format(Locale.US, "Online • %.1f ms", elapsed)
-                            else "Target unreachable"
-                        updateNotification(note)
+                        updateNotification("$online/${destinations.size} targets online")
+                        handler.postDelayed(this, PROBE_INTERVAL_MS)
                     }
                 }
             }
-            handler.postDelayed(this, PROBE_INTERVAL_MS)
         }
     }
 
@@ -59,31 +67,36 @@ class MonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_START) {
-            host = intent.getStringExtra(EXTRA_HOST)?.takeIf { it.isNotBlank() } ?: host
-            active = true
-            val notification = buildNotification("Starting • $host")
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else startForeground(NOTIFICATION_ID, notification)
-            handler.removeCallbacks(probe)
-            handler.post(probe)
+        when (intent?.action) {
+            ACTION_START -> {
+                targets = sanitize(intent.getStringArrayListExtra(EXTRA_TARGETS))
+                active = true
+                val note = buildNotification("Starting • ${targets.size} targets")
+                if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                else startForeground(NOTIFICATION_ID, note)
+                handler.removeCallbacks(probeRound)
+                handler.post(probeRound)
+            }
+            ACTION_UPDATE -> {
+                targets = sanitize(intent.getStringArrayListExtra(EXTRA_TARGETS))
+                if (targets.isEmpty()) stopSelf() else updateNotification("Monitoring ${targets.size} targets")
+            }
+            ACTION_STOP -> stopSelf()
         }
         return START_NOT_STICKY
     }
 
+    private fun sanitize(values: ArrayList<String>?): List<String> =
+        values.orEmpty().map(String::trim).filter { it.isNotEmpty() && it.length <= 253 && !it.any(Char::isWhitespace) }.distinct()
+
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "NETWATCH monitoring", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
+        val channel = NotificationChannel(CHANNEL_ID, "NETWATCH monitoring", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun buildNotification(message: String): Notification {
-        val builder = Notification.Builder(this, CHANNEL_ID)
-        return builder.setContentTitle("NETWATCH • $host").setContentText(message)
-            .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
-    }
+    private fun buildNotification(message: String): Notification =
+        Notification.Builder(this, CHANNEL_ID).setContentTitle("NETWATCH • ${targets.size} targets")
+            .setContentText(message).setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
 
     private fun updateNotification(message: String) {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(message))
@@ -93,19 +106,26 @@ class MonitorService : Service() {
         active = false
         handler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
+        database.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         const val ACTION_START = "com.michaelkage.netwatch.START"
+        const val ACTION_UPDATE = "com.michaelkage.netwatch.UPDATE"
+        const val ACTION_STOP = "com.michaelkage.netwatch.STOP"
         const val ACTION_RESULT = "com.michaelkage.netwatch.RESULT"
+        const val EXTRA_TARGETS = "targets"
         const val EXTRA_HOST = "host"
         const val EXTRA_SUCCESS = "success"
         const val EXTRA_LATENCY = "latency"
-        const val EXTRA_MESSAGE = "message"
+        const val EXTRA_ERROR = "error"
+        const val EXTRA_TIMESTAMP = "timestamp"
+        const val EXTRA_HISTORY_COUNT = "history_count"
+        private const val DEFAULT_HOST = "1.1.1.1"
+        private const val TCP_PORT = 443
         private const val CHANNEL_ID = "netwatch_monitor"
         private const val NOTIFICATION_ID = 7301
         private const val CONNECT_TIMEOUT_MS = 1800
