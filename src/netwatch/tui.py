@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import argparse
+from typing import ClassVar
 
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, DataTable, Footer, Header, Input, Static
-from typing import ClassVar
 
 from netwatch.core.application import MonitoringService
 from netwatch.core.config import Settings, config_path
