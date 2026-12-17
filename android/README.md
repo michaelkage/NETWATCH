@@ -1,37 +1,24 @@
 # NETWATCH Android
 
-This is the native Android application module. It is a Kotlin + Jetpack Compose app and does not require Termux, Python, PySide6, or a WebView.
+Native Kotlin + Jetpack Compose app. No Termux, Python, PySide6, or WebView required.
 
 ## Build a debug APK
 
-Requirements: JDK 17, Android SDK Platform 35, Android Build Tools 35.0.0, and Gradle 8.9.
-
-From this directory:
+Requires JDK 17, Android SDK Platform 35, Build Tools 35.0.0, and Gradle 8.9.
 
 ```sh
 gradle --no-daemon :app:assembleDebug
 ```
 
-APK output:
+Output: `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions uploads the APK as `NETWATCH-android-debug`.
 
-```
-app/build/outputs/apk/debug/app-debug.apk
-```
+## Current capabilities
 
-GitHub Actions builds this APK and uploads it as the `NETWATCH-android-debug` artifact.
+- Native command-centre interface.
+- Add/remove multiple targets; target list persists on-device.
+- User-controlled foreground service and ongoing notification.
+- TCP connection timing to port 443, one probe per target each round.
+- Per-target online/offline state and latency.
+- Local SQLite probe journal that survives app/service restarts.
 
-## Current implementation scope
-
-- Native Compose command-centre screen.
-- User-controlled start/stop monitoring.
-- Foreground service with an ongoing notification.
-- TCP connection timing to port 443, with a five-second interval.
-- One configurable hostname or IP address.
-
-This is an initial Android foundation, not desktop feature parity. ICMP, DNS/HTTP probe types, multi-target monitoring, persistent history, charts, alert rules, and settings still need implementation.
-
-## Background execution and distribution
-
-The monitor is explicitly started by the user and runs as an Android foreground service. Android versions and device vendors can still impose background and battery restrictions.
-
-The service declares the `specialUse` foreground-service type for user-enabled network monitoring. Google Play distribution requires checking the current foreground-service policy and supplying the requested declaration/justification. CI currently produces an unsigned debug APK for development and sideload testing; it is not a production-signed release.
+Probe selection, history browsing/export, charts, alert rules, and signed production releases remain planned. Android background and battery restrictions still apply. The declared `specialUse` foreground-service type requires policy review and justification for Google Play distribution. CI currently builds an unsigned debug APK for sideload testing.

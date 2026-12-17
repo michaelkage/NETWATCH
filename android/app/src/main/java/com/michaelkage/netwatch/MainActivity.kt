@@ -13,9 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,150 +28,184 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.util.Locale
 
 private val Background = Color(0xFF07110E)
 private val Panel = Color(0xFF101D18)
 private val Accent = Color(0xFF00E69A)
 private val Muted = Color(0xFF8AA99A)
+private val Warning = Color(0xFFFFB86B)
+
+private data class TargetStatus(val success: Boolean, val latency: Double?, val error: String?)
 
 class MainActivity : ComponentActivity() {
-    private var online by mutableStateOf(false)
-    private var latency by mutableStateOf("—")
-    private var status by mutableStateOf("MONITORING STOPPED")
-    private var target by mutableStateOf("1.1.1.1")
+    private var targets by mutableStateOf(listOf("1.1.1.1"))
+    private val results = mutableStateMapOf<String, TargetStatus>()
     private var running by mutableStateOf(false)
+    private var historyCount by mutableStateOf(0L)
+    private var status by mutableStateOf("MONITORING STOPPED")
 
-    private val notificationPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted || Build.VERSION.SDK_INT < 33) startMonitoring()
         else status = "ALLOW NOTIFICATIONS FOR BACKGROUND MONITORING"
     }
-
-    private val updates = object : BroadcastReceiver() {
+    private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != MonitorService.ACTION_RESULT) return
-            online = intent.getBooleanExtra(MonitorService.EXTRA_SUCCESS, false)
-            latency = intent.getStringExtra(MonitorService.EXTRA_LATENCY) ?: "—"
-            status = intent.getStringExtra(MonitorService.EXTRA_MESSAGE) ?: "Monitoring"
+            val host = intent.getStringExtra(MonitorService.EXTRA_HOST) ?: return
+            results[host] = TargetStatus(
+                intent.getBooleanExtra(MonitorService.EXTRA_SUCCESS, false),
+                if (intent.hasExtra(MonitorService.EXTRA_LATENCY)) intent.getDoubleExtra(MonitorService.EXTRA_LATENCY, -1.0).takeIf { it >= 0 } else null,
+                intent.getStringExtra(MonitorService.EXTRA_ERROR)
+            )
+            historyCount = intent.getLongExtra(MonitorService.EXTRA_HISTORY_COUNT, historyCount)
+            status = "${results.values.count { it.success }} / ${targets.size} TARGETS RESPONDING"
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val saved = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TARGETS, null)
+        targets = saved?.split("\n")?.map(String::trim)?.filter(String::isNotEmpty)?.distinct()
+            ?.ifEmpty { listOf("1.1.1.1") } ?: listOf("1.1.1.1")
         val filter = IntentFilter(MonitorService.ACTION_RESULT)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updates, filter, Context.RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
             @Suppress("DEPRECATION")
-            registerReceiver(updates, filter)
+            registerReceiver(receiver, filter)
         }
+
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = Background) {
+                    var input by remember { mutableStateOf("") }
                     Column(
-                        Modifier.fillMaxSize().padding(22.dp),
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
                         Text("N E T W A T C H", color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("NETWORK COMMAND CENTRE", color = Muted, fontSize = 11.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Column(
-                            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(if (running) "LIVE MONITOR" else "STANDBY", color = Muted, fontSize = 12.sp)
-                            Spacer(Modifier.height(14.dp))
-                            Surface(
-                                shape = CircleShape,
-                                color = if (running) Color(0xFF103B2D) else Color(0xFF1B2923)
-                            ) {
-                                Column(
-                                    Modifier.padding(horizontal = 38.dp, vertical = 34.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        if (online) "ONLINE" else if (running) "CHECKING" else "OFFLINE",
-                                        color = if (online) Accent else Color(0xFFFFB86B),
-                                        fontSize = 18.sp, fontWeight = FontWeight.Bold
-                                    )
-                                    Text(latency, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (running) "LIVE MONITOR" else "STANDBY", color = Muted, fontSize = 11.sp)
+                            Spacer(Modifier.height(12.dp))
+                            Surface(shape = CircleShape, color = if (running) Color(0xFF103B2D) else Color(0xFF1B2923)) {
+                                Column(Modifier.padding(horizontal = 35.dp, vertical = 25.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(if (!running) "STANDBY" else if (results.values.any { it.success }) "ONLINE" else "CHECKING",
+                                        color = if (results.values.any { it.success }) Accent else Warning, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    Text("${results.values.count { it.success }} / ${targets.size}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                                    Text("TARGETS RESPONDING", color = Muted, fontSize = 9.sp)
                                 }
                             }
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(10.dp))
                             Text(status, color = Muted, fontSize = 10.sp)
                         }
-                        OutlinedTextField(
-                            value = target, onValueChange = { target = it },
-                            modifier = Modifier.fillMaxWidth(), label = { Text("Probe host") },
-                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { requestAndStart() }, enabled = !running,
+
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text("Add host or IP") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                            Button(onClick = {
+                                val host = input.trim()
+                                when {
+                                    !validHost(host) -> status = "ENTER A VALID HOSTNAME OR IP"
+                                    targets.any { it.equals(host, true) } -> status = "TARGET ALREADY EXISTS"
+                                    else -> {
+                                        targets = targets + host
+                                        saveTargets()
+                                        if (running) updateServiceTargets()
+                                        input = ""
+                                    }
+                                }
+                            }, colors = ButtonDefaults.buttonColors(containerColor = Accent), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)) {
+                                Text("ADD", color = Background, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { requestStart() }, enabled = !running && targets.isNotEmpty(), modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                                Text("START", color = Background, fontWeight = FontWeight.Bold)
+                                Text("START MONITOR", color = Background, fontWeight = FontWeight.Bold)
                             }
-                            Button(onClick = { stopMonitoring() }, enabled = running,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF33443C))) {
-                                Text("STOP")
-                            }
+                            OutlinedButton(onClick = { stopMonitoring() }, enabled = running, modifier = Modifier.weight(1f)) { Text("STOP") }
                         }
-                        Row(
-                            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+
+                        Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Metric("PROBE", "TCP :443")
-                            Metric("INTERVAL", "5 seconds")
-                            Metric("SERVICE", "Foreground")
+                            Metric("INTERVAL", "5 sec / round")
+                            Metric("HISTORY", historyCount.toString())
                         }
-                        Spacer(Modifier.weight(1f))
-                        Text("ANDROID • EARLY ACCESS", color = Muted, fontSize = 10.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("MONITORED TARGETS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("${targets.size} CONFIGURED", color = Muted, fontSize = 9.sp)
+                        }
+                        targets.forEach { host ->
+                            val sample = results[host]
+                            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(13.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(host, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    val line = when {
+                                        sample == null -> "WAITING FOR FIRST PROBE"
+                                        sample.success -> "ONLINE • " + String.format(Locale.US, "%.1f ms", sample.latency)
+                                        else -> "OFFLINE • " + (sample.error ?: "Connection failed")
+                                    }
+                                    Text(line, color = if (sample?.success == true) Accent else if (sample == null) Muted else Warning, fontSize = 10.sp, maxLines = 2)
+                                }
+                                TextButton(onClick = {
+                                    targets = targets.filterNot { it == host }
+                                    results.remove(host)
+                                    saveTargets()
+                                    if (running) updateServiceTargets()
+                                }) { Text("REMOVE", color = Warning, fontSize = 10.sp) }
+                            }
+                        }
+                        Text("Probe samples are stored locally on this device.", color = Muted, fontSize = 10.sp)
+                        Text("ANDROID • EARLY ACCESS", color = Muted, fontSize = 9.sp)
                     }
                 }
             }
         }
     }
 
-    @Composable
-    private fun Metric(label: String, value: String) {
-        Column {
-            Text(label, color = Muted, fontSize = 9.sp)
-            Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
+    @Composable private fun Metric(label: String, value: String) {
+        Column { Text(label, color = Muted, fontSize = 9.sp); Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
     }
 
-    private fun requestAndStart() {
-        val host = target.trim()
-        if (host.isBlank() || host.any { it.isWhitespace() }) {
-            status = "ENTER A VALID HOSTNAME OR IP ADDRESS"
-            return
-        }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    private fun validHost(host: String) = host.length in 1..253 && host.none(Char::isWhitespace) && host.matches(Regex("[A-Za-z0-9._:-]+"))
+    private fun saveTargets() {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TARGETS, targets.joinToString("\n")).apply()
+    }
+    private fun requestStart() {
+        if (targets.isEmpty()) { status = "ADD AT LEAST ONE TARGET"; return }
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         else startMonitoring()
     }
-
     private fun startMonitoring() {
         val intent = Intent(this, MonitorService::class.java).apply {
             action = MonitorService.ACTION_START
-            putExtra(MonitorService.EXTRA_HOST, target.trim())
+            putStringArrayListExtra(MonitorService.EXTRA_TARGETS, ArrayList(targets))
         }
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         running = true
         status = "STARTING MONITOR"
     }
-
+    private fun updateServiceTargets() {
+        startService(Intent(this, MonitorService::class.java).apply {
+            action = MonitorService.ACTION_UPDATE
+            putStringArrayListExtra(MonitorService.EXTRA_TARGETS, ArrayList(targets))
+        })
+    }
     private fun stopMonitoring() {
         stopService(Intent(this, MonitorService::class.java))
         running = false
-        online = false
-        latency = "—"
+        results.clear()
         status = "MONITORING STOPPED"
     }
+    override fun onDestroy() { unregisterReceiver(receiver); super.onDestroy() }
 
-    override fun onDestroy() {
-        unregisterReceiver(updates)
-        super.onDestroy()
+    companion object {
+        private const val PREFS = "netwatch_settings"
+        private const val KEY_TARGETS = "targets"
     }
 }
