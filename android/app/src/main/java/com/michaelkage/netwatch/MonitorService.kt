@@ -80,8 +80,7 @@ class MonitorService : Service() {
     }
 
     private fun buildNotification(message: String): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
-            else @Suppress("DEPRECATION") Notification.Builder(this)
+        val builder = Notification.Builder(this, CHANNEL_ID)
         return builder.setContentTitle("NETWATCH • $host").setContentText(message)
             .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true).build()
     }
