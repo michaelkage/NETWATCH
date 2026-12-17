@@ -10,7 +10,9 @@ Requires JDK 17, Android SDK Platform 35, Build Tools 35.0.0, and Gradle 8.9.
 gradle --no-daemon :app:assembleDebug
 ```
 
-Output: `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions uploads the APK as `NETWATCH-android-debug`.
+Output: `app/build/outputs/apk/debug/app-debug.apk`.
+
+GitHub Actions packages this as `NETWATCH-android-debug.apk` inside the `NETWATCH-android-and-termux` artifact, alongside the Termux installer. Main-branch builds and version-tag builds create this artifact.
 
 ## Current capabilities
 
@@ -21,4 +23,12 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions uploads the 
 - Per-target online/offline state and latency.
 - Local SQLite probe journal that survives app/service restarts.
 
-Probe selection, history browsing/export, charts, alert rules, and signed production releases remain planned. Android background and battery restrictions still apply. The declared `specialUse` foreground-service type requires policy review and justification for Google Play distribution. CI currently builds an unsigned debug APK for sideload testing.
+## Current limitations and distribution
+
+- Probe selection, history browsing/export, charts, and configurable alert rules are not implemented yet.
+- Probes currently use TCP port 443; ICMP, DNS, and HTTP probe selection are not available in this Android app.
+- Android background execution and battery restrictions still apply.
+- The declared `specialUse` foreground-service type requires policy review and justification before Google Play distribution.
+- CI builds a debug-signed APK intended for sideload testing, not a production Play Store release.
+
+For desktop and terminal editions, see the [main README](../README.md).
