@@ -40,7 +40,8 @@ class MonitorService : Service() {
                         val result = runCatching { runProbe(endpoint) }
                         val success = result.isSuccess
                         val latency = result.getOrNull()
-                        val error = if (success) null else result.exceptionOrNull()?.message ?: "Probe failed"
+                        val diagnostic = result.exceptionOrNull()?.let { ProbeDiagnostics.describe(endpoint.protocol, it) }
+                        val error = diagnostic?.let { "${it.code}: ${it.message}" }
                         if (success) online++
                         val timestamp = System.currentTimeMillis()
                         database.record(endpoint.display, timestamp, success, latency, error)
@@ -51,6 +52,7 @@ class MonitorService : Service() {
                             putExtra(EXTRA_SUCCESS, success)
                             if (latency != null) putExtra(EXTRA_LATENCY, latency)
                             putExtra(EXTRA_ERROR, error)
+                            putExtra(EXTRA_DIAGNOSTIC_CODE, diagnostic?.code)
                             putExtra(EXTRA_TIMESTAMP, timestamp)
                             putExtra(EXTRA_HISTORY_COUNT, database.sampleCount())
                         })
@@ -84,7 +86,7 @@ class MonitorService : Service() {
                     connection.requestMethod = "HEAD"
                     connection.instanceFollowRedirects = true
                     val code = connection.responseCode
-                    check(code in 200..399) { "HTTP status $code" }
+                    if (code !in 200..399) throw HttpStatusException(code)
                 } finally {
                     connection.disconnect()
                 }
@@ -191,6 +193,7 @@ class MonitorService : Service() {
         const val EXTRA_SUCCESS = "success"
         const val EXTRA_LATENCY = "latency"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_DIAGNOSTIC_CODE = "diagnostic_code"
         const val EXTRA_TIMESTAMP = "timestamp"
         const val EXTRA_HISTORY_COUNT = "history_count"
         private const val DEFAULT_TARGET = "1.1.1.1:443"
