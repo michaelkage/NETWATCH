@@ -24,7 +24,7 @@ GitHub Actions packages this as `NETWATCH-android-debug.apk` inside the `NETWATC
 - HTTPS health checks using `https://hostname/path` (TLS validation and response status; 2.5-second read timeout).
 - Per-target online/offline state, elapsed probe time, and last probe timestamp.
 - Protocol-aware failure diagnostics for DNS lookup errors, TCP timeouts/refusals, HTTPS timeouts, TLS validation failures, and non-success HTTP status codes. Stable diagnostic codes are included in the stored history error and result broadcast.
-- Local SQLite probe journal that survives app/service restarts.
+- Local SQLite probe journal that survives app/service restarts, with automatic retention capped at the newest 100,000 samples.
 - History browsing, per-target filtering, latency trends, and CSV export.
 - Configurable target-failure notifications and optional high-latency threshold alerts; notifications fire on state transitions to avoid repeated alerts every probe round.
 
@@ -47,6 +47,7 @@ HTTPS targets reject user-info and fragments. Only HTTPS is supported; cleartext
 - A target never overlaps its own probes, including when its interval is changed while a probe is in flight. Android's system DNS resolver may have platform-controlled blocking behavior; if all four workers are occupied by stalled resolver calls, additional targets wait for an available worker.
 - Alert state is held in the running service; restarting the service resets transition tracking. Android notification permission and channel settings control whether alerts are visible.
 - Android background execution and battery restrictions still apply.
+- Local history retains at most 100,000 newest samples. Older rows are pruned in batches of 500 successful inserts; CSV export includes all samples still retained on the device.
 - The declared `specialUse` foreground-service type requires policy review and justification before Google Play distribution.
 - CI builds a debug-signed APK intended for sideload testing, not a production Play Store release.
 
