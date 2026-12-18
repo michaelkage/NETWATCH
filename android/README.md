@@ -22,7 +22,7 @@ GitHub Actions packages this as `NETWATCH-android-debug.apk` inside the `NETWATC
 - TCP connection timing using legacy `host[:port]` or explicit `tcp://host:port` syntax; host-only entries retain port 443.
 - DNS resolution checks using `dns://hostname` (system resolver; this is not a direct UDP DNS query or DNS-server latency measurement).
 - HTTPS health checks using `https://hostname/path` (TLS validation and response status; 2.5-second read timeout).
-- Per-target online/offline state and elapsed probe time.
+- Per-target online/offline state, elapsed probe time, and last probe timestamp.
 - Protocol-aware failure diagnostics for DNS lookup errors, TCP timeouts/refusals, HTTPS timeouts, TLS validation failures, and non-success HTTP status codes. Stable diagnostic codes are included in the stored history error and result broadcast.
 - Local SQLite probe journal that survives app/service restarts.
 - History browsing, per-target filtering, latency trends, and CSV export.

@@ -45,7 +45,7 @@ private val Accent = Color(0xFF00E69A)
 private val Muted = Color(0xFF8AA99A)
 private val Warning = Color(0xFFFFB86B)
 
-private data class TargetStatus(val success: Boolean, val latency: Double?, val error: String?)
+private data class TargetStatus(val success: Boolean, val latency: Double?, val error: String?, val timestamp: Long)
 
 class MainActivity : ComponentActivity() {
     private var targets by mutableStateOf(listOf("1.1.1.1:443"))
@@ -87,7 +87,8 @@ class MainActivity : ComponentActivity() {
             results[host] = TargetStatus(
                 intent.getBooleanExtra(MonitorService.EXTRA_SUCCESS, false),
                 if (intent.hasExtra(MonitorService.EXTRA_LATENCY)) intent.getDoubleExtra(MonitorService.EXTRA_LATENCY, -1.0).takeIf { it >= 0 } else null,
-                intent.getStringExtra(MonitorService.EXTRA_ERROR)
+                intent.getStringExtra(MonitorService.EXTRA_ERROR),
+                intent.getLongExtra(MonitorService.EXTRA_TIMESTAMP, System.currentTimeMillis())
             )
             historyCount = intent.getLongExtra(MonitorService.EXTRA_HISTORY_COUNT, historyCount)
             status = "${results.values.count { it.success }} / ${targets.size} TARGETS RESPONDING"
@@ -250,6 +251,10 @@ class MainActivity : ComponentActivity() {
                                         else -> "OFFLINE • " + (sample.error ?: "Connection failed")
                                     }
                                     Text(line, color = if (sample?.success == true) Accent else if (sample == null) Muted else Warning, fontSize = 10.sp, maxLines = 2)
+                                    if (sample != null) {
+                                        Text("LAST CHECK • ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(sample.timestamp))}",
+                                            color = Muted, fontSize = 9.sp)
+                                    }
                                 }
                                 TextButton(onClick = {
                                     targets = targets.filterNot { it == host }
