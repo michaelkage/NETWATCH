@@ -16,52 +16,68 @@ import java.net.Socket
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentHashMap
 
 class MonitorService : Service() {
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newFixedThreadPool(MAX_CONCURRENT_PROBES)
     private val handler = Handler(Looper.getMainLooper())
     private val database by lazy { MonitorDatabase(applicationContext) }
     private var targets: List<String> = listOf(DEFAULT_TARGET)
     @Volatile private var intervalSeconds = DEFAULT_INTERVAL_SECONDS
     @Volatile private var active = false
-    private val previousFailure = mutableMapOf<String, Boolean>()
-    private val previousSlow = mutableMapOf<String, Boolean>()
+    private val previousFailure = ConcurrentHashMap<String, Boolean>()
+    private val previousSlow = ConcurrentHashMap<String, Boolean>()
 
     private val probeRound = object : Runnable {
         override fun run() {
             if (!active) return
-            val destinations = targets.toList()
-            worker.execute {
-                var online = 0
-                destinations.forEach { configured ->
-                    if (active) {
-                        val endpoint = ProbeTarget.parse(configured) ?: return@forEach
-                        val started = System.nanoTime()
-                        val result = runCatching { runProbe(endpoint) }
-                        val success = result.isSuccess
-                        val latency = result.getOrNull()
-                        val diagnostic = result.exceptionOrNull()?.let { ProbeDiagnostics.describe(endpoint.protocol, it) }
-                        val error = diagnostic?.let { "${it.code}: ${it.message}" }
-                        if (success) online++
-                        val timestamp = System.currentTimeMillis()
-                        database.record(endpoint.display, timestamp, success, latency, error)
-                        evaluateAlerts(endpoint.display, success, latency, error)
-                        sendBroadcast(Intent(ACTION_RESULT).apply {
-                            setPackage(packageName)
-                            putExtra(EXTRA_HOST, endpoint.display)
-                            putExtra(EXTRA_SUCCESS, success)
-                            if (latency != null) putExtra(EXTRA_LATENCY, latency)
-                            putExtra(EXTRA_ERROR, error)
-                            putExtra(EXTRA_DIAGNOSTIC_CODE, diagnostic?.code)
-                            putExtra(EXTRA_TIMESTAMP, timestamp)
-                            putExtra(EXTRA_HISTORY_COUNT, database.sampleCount())
-                        })
-                    }
-                }
-                handler.post {
-                    if (active) {
-                        updateNotification("$online/${destinations.size} targets online")
-                        handler.postDelayed(this, intervalSeconds * 1000L)
+            val endpoints = targets.mapNotNull { ProbeTarget.parse(it) }
+            if (endpoints.isEmpty()) {
+                updateNotification("0/0 targets online")
+                handler.postDelayed(this, intervalSeconds * 1000L)
+                return
+            }
+
+            // Submit each target independently. The fixed pool bounds simultaneous network
+            // operations while allowing fast targets to finish without waiting for slow ones.
+            val completed = AtomicInteger(0)
+            val online = AtomicInteger(0)
+            endpoints.forEach { endpoint ->
+                if (active) {
+                    worker.execute {
+                        try {
+                            val result = runCatching { runProbe(endpoint) }
+                            val success = result.isSuccess
+                            val latency = result.getOrNull()
+                            val diagnostic = result.exceptionOrNull()?.let {
+                                ProbeDiagnostics.describe(endpoint.protocol, it)
+                            }
+                            val error = diagnostic?.let { "${it.code}: ${it.message}" }
+                            if (success) online.incrementAndGet()
+                            val timestamp = System.currentTimeMillis()
+                            database.record(endpoint.display, timestamp, success, latency, error)
+                            evaluateAlerts(endpoint.display, success, latency, error)
+                            sendBroadcast(Intent(ACTION_RESULT).apply {
+                                setPackage(packageName)
+                                putExtra(EXTRA_HOST, endpoint.display)
+                                putExtra(EXTRA_SUCCESS, success)
+                                if (latency != null) putExtra(EXTRA_LATENCY, latency)
+                                putExtra(EXTRA_ERROR, error)
+                                putExtra(EXTRA_DIAGNOSTIC_CODE, diagnostic?.code)
+                                putExtra(EXTRA_TIMESTAMP, timestamp)
+                                putExtra(EXTRA_HISTORY_COUNT, database.sampleCount())
+                            })
+                        } finally {
+                            if (completed.incrementAndGet() == endpoints.size) {
+                                handler.post {
+                                    if (active) {
+                                        updateNotification("${online.get()}/${endpoints.size} targets online")
+                                        handler.postDelayed(this, intervalSeconds * 1000L)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -209,5 +225,6 @@ class MonitorService : Service() {
         private const val CONNECT_TIMEOUT_MS = 1800
         private const val READ_TIMEOUT_MS = 2500
         private const val DEFAULT_INTERVAL_SECONDS = 5
+        private const val MAX_CONCURRENT_PROBES = 4
     }
 }
