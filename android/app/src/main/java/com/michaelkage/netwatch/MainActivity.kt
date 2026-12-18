@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
 
                         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Metric("PROBES", targets.mapNotNull { ProbeTarget.parse(it)?.protocol }.distinct().joinToString(" / ").ifEmpty { "NONE" })
-                            Metric("ROUND DELAY", "${intervalSeconds}s")
+                            Metric("PROBE INTERVAL", "${intervalSeconds}s")
                             Metric("HISTORY", historyCount.toString())
                         }
                         Row(
@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Text("ROUND DELAY", color = Muted, fontSize = 9.sp)
+                            Text("PROBE INTERVAL", color = Muted, fontSize = 9.sp)
                             listOf(5, 10, 15, 30, 60).forEach { seconds ->
                                 FilterChip(
                                     selected = intervalSeconds == seconds,

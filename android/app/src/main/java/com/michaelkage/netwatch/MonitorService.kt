@@ -7,64 +7,88 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 
 class MonitorService : Service() {
-    private val worker = Executors.newSingleThreadExecutor()
-    private val handler = Handler(Looper.getMainLooper())
+    private val scheduler = Executors.newScheduledThreadPool(MAX_CONCURRENT_PROBES)
+    private val scheduledProbes = ConcurrentHashMap<String, ScheduledFuture<*>>()
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private var scheduledIntervalSeconds = DEFAULT_INTERVAL_SECONDS
     private val database by lazy { MonitorDatabase(applicationContext) }
-    private var targets: List<String> = listOf(DEFAULT_TARGET)
+    @Volatile private var targets: List<String> = listOf(DEFAULT_TARGET)
     @Volatile private var intervalSeconds = DEFAULT_INTERVAL_SECONDS
     @Volatile private var active = false
-    private val previousFailure = mutableMapOf<String, Boolean>()
-    private val previousSlow = mutableMapOf<String, Boolean>()
+    private val previousFailure = ConcurrentHashMap<String, Boolean>()
+    private val previousSlow = ConcurrentHashMap<String, Boolean>()
 
-    private val probeRound = object : Runnable {
-        override fun run() {
-            if (!active) return
-            val destinations = targets.toList()
-            worker.execute {
-                var online = 0
-                destinations.forEach { configured ->
-                    if (active) {
-                        val endpoint = ProbeTarget.parse(configured) ?: return@forEach
-                        val started = System.nanoTime()
-                        val result = runCatching { runProbe(endpoint) }
-                        val success = result.isSuccess
-                        val latency = result.getOrNull()
-                        val diagnostic = result.exceptionOrNull()?.let { ProbeDiagnostics.describe(endpoint.protocol, it) }
-                        val error = diagnostic?.let { "${it.code}: ${it.message}" }
-                        if (success) online++
-                        val timestamp = System.currentTimeMillis()
-                        database.record(endpoint.display, timestamp, success, latency, error)
-                        evaluateAlerts(endpoint.display, success, latency, error)
-                        sendBroadcast(Intent(ACTION_RESULT).apply {
-                            setPackage(packageName)
-                            putExtra(EXTRA_HOST, endpoint.display)
-                            putExtra(EXTRA_SUCCESS, success)
-                            if (latency != null) putExtra(EXTRA_LATENCY, latency)
-                            putExtra(EXTRA_ERROR, error)
-                            putExtra(EXTRA_DIAGNOSTIC_CODE, diagnostic?.code)
-                            putExtra(EXTRA_TIMESTAMP, timestamp)
-                            putExtra(EXTRA_HISTORY_COUNT, database.sampleCount())
-                        })
+    private fun scheduleTargets() {
+        val endpoints = targets.mapNotNull { ProbeTarget.parse(it) }
+        val desired = endpoints.map { it.display }.toSet()
+
+        scheduledProbes.entries.toList().forEach { (host, future) ->
+            if (host !in desired && scheduledProbes.remove(host, future)) future.cancel(false)
+        }
+
+        if (scheduledIntervalSeconds != intervalSeconds) {
+            scheduledProbes.values.forEach { it.cancel(false) }
+            scheduledProbes.clear()
+            scheduledIntervalSeconds = intervalSeconds
+        }
+
+        endpoints.forEach { endpoint ->
+            scheduledProbes.computeIfAbsent(endpoint.display) {
+                scheduler.scheduleWithFixedDelay({
+                    // A slow target never overlaps its own probe, while other targets
+                    // continue on their own cadence using the remaining bounded workers.
+                    if (active && inFlight.add(endpoint.display)) {
+                        try {
+                            // Keep the periodic schedule alive even if persistence or
+                            // notification delivery fails for an individual sample.
+                            runCatching { executeProbe(endpoint) }
+                        } finally {
+                            inFlight.remove(endpoint.display)
+                        }
                     }
-                }
-                handler.post {
-                    if (active) {
-                        updateNotification("$online/${destinations.size} targets online")
-                        handler.postDelayed(this, intervalSeconds * 1000L)
-                    }
-                }
+                }, 0L, intervalSeconds.toLong(), TimeUnit.SECONDS)
             }
+        }
+        updateNotification("Monitoring ${endpoints.size} targets • independent ${intervalSeconds}s cadence")
+    }
+
+    private fun executeProbe(endpoint: ProbeTarget) {
+        val result = runCatching { runProbe(endpoint) }
+        val success = result.isSuccess
+        val latency = result.getOrNull()
+        val diagnostic = result.exceptionOrNull()?.let {
+            ProbeDiagnostics.describe(endpoint.protocol, it)
+        }
+        val error = diagnostic?.let { "${it.code}: ${it.message}" }
+        val timestamp = System.currentTimeMillis()
+        database.record(endpoint.display, timestamp, success, latency, error)
+
+        // A target removed while its probe was running may still be journaled, but it
+        // must not emit a stale UI update or notification after removal.
+        if (active && targets.contains(endpoint.display)) {
+            evaluateAlerts(endpoint.display, success, latency, error)
+            sendBroadcast(Intent(ACTION_RESULT).apply {
+                setPackage(packageName)
+                putExtra(EXTRA_HOST, endpoint.display)
+                putExtra(EXTRA_SUCCESS, success)
+                if (latency != null) putExtra(EXTRA_LATENCY, latency)
+                putExtra(EXTRA_ERROR, error)
+                putExtra(EXTRA_DIAGNOSTIC_CODE, diagnostic?.code)
+                putExtra(EXTRA_TIMESTAMP, timestamp)
+                putExtra(EXTRA_HISTORY_COUNT, database.sampleCount())
+            })
         }
     }
 
@@ -109,13 +133,12 @@ class MonitorService : Service() {
                 val note = buildNotification("Starting • ${targets.size} targets")
                 if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
                 else startForeground(NOTIFICATION_ID, note)
-                handler.removeCallbacks(probeRound)
-                handler.post(probeRound)
+                scheduleTargets()
             }
             ACTION_UPDATE -> {
                 targets = sanitize(intent.getStringArrayListExtra(EXTRA_TARGETS))
                 intervalSeconds = sanitizeInterval(intent.getIntExtra(EXTRA_INTERVAL_SECONDS, intervalSeconds))
-                if (targets.isEmpty()) stopSelf() else updateNotification("Monitoring ${targets.size} targets • ${intervalSeconds}s rounds")
+                if (targets.isEmpty()) stopSelf() else scheduleTargets()
             }
             ACTION_STOP -> stopSelf()
         }
@@ -174,8 +197,9 @@ class MonitorService : Service() {
 
     override fun onDestroy() {
         active = false
-        handler.removeCallbacksAndMessages(null)
-        worker.shutdownNow()
+        scheduledProbes.values.forEach { it.cancel(true) }
+        scheduledProbes.clear()
+        scheduler.shutdownNow()
         database.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
@@ -209,5 +233,6 @@ class MonitorService : Service() {
         private const val CONNECT_TIMEOUT_MS = 1800
         private const val READ_TIMEOUT_MS = 2500
         private const val DEFAULT_INTERVAL_SECONDS = 5
+        private const val MAX_CONCURRENT_PROBES = 4
     }
 }
