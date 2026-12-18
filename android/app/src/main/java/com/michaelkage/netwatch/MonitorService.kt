@@ -51,7 +51,9 @@ class MonitorService : Service() {
                     // continue on their own cadence using the remaining bounded workers.
                     if (active && inFlight.add(endpoint.display)) {
                         try {
-                            executeProbe(endpoint)
+                            // Keep the periodic schedule alive even if persistence or
+                            // notification delivery fails for an individual sample.
+                            runCatching { executeProbe(endpoint) }
                         } finally {
                             inFlight.remove(endpoint.display)
                         }
