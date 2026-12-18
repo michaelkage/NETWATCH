@@ -15,19 +15,34 @@ data class HistorySample(
 )
 
 class MonitorDatabase(context: Context) : SQLiteOpenHelper(context, "netwatch-mobile.db", null, 1) {
+    private var writesSincePrune = 0
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE probe_history (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, timestamp_ms INTEGER NOT NULL, success INTEGER NOT NULL, latency_ms REAL, error TEXT)")
         db.execSQL("CREATE INDEX idx_probe_history_host_time ON probe_history(host, timestamp_ms DESC)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 
+    @Synchronized
     fun record(host: String, timestamp: Long, success: Boolean, latency: Double?, error: String?) {
+        val db = writableDatabase
         val values = ContentValues().apply {
             put("host", host); put("timestamp_ms", timestamp); put("success", if (success) 1 else 0)
             if (latency == null) putNull("latency_ms") else put("latency_ms", latency)
             if (error == null) putNull("error") else put("error", error.take(500))
         }
-        writableDatabase.insert("probe_history", null, values)
+        if (db.insert("probe_history", null, values) != -1L) {
+            writesSincePrune += 1
+            if (writesSincePrune >= PRUNE_EVERY_WRITES) {
+                // Keep the newest samples globally so history storage cannot grow forever.
+                db.execSQL(
+                    "DELETE FROM probe_history WHERE id IN (" +
+                        "SELECT id FROM probe_history ORDER BY timestamp_ms DESC, id DESC " +
+                        "LIMIT -1 OFFSET $MAX_HISTORY_ROWS)"
+                )
+                writesSincePrune = 0
+            }
+        }
     }
 
     fun recentSamples(limit: Int = 50): List<HistorySample> {
@@ -81,4 +96,9 @@ class MonitorDatabase(context: Context) : SQLiteOpenHelper(context, "netwatch-mo
     }
 
     private fun csvField(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
+
+    companion object {
+        const val MAX_HISTORY_ROWS = 100_000
+        private const val PRUNE_EVERY_WRITES = 500
+    }
 }
