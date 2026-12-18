@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     Text(line, color = if (sample?.success == true) Accent else if (sample == null) Muted else Warning, fontSize = 10.sp, maxLines = 2)
                                     if (sample != null) {
-                                        Text("LAST CHECK • ${SimpleDateFormat(\"HH:mm:ss\", Locale.getDefault()).format(Date(sample.timestamp))}",
+                                        Text("LAST CHECK • ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(sample.timestamp))}",
                                             color = Muted, fontSize = 9.sp)
                                     }
                                 }
