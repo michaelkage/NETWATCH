@@ -43,8 +43,8 @@ HTTPS targets reject user-info and fragments. Only HTTPS is supported; cleartext
 
 - DNS timing measures the system resolver call, not a specific DNS server or raw UDP exchange.
 - HTTPS checks use a HEAD request; servers that reject HEAD may report failure even if GET would succeed. HTTP status failures are reported separately from DNS, transport, timeout, and TLS failures.
-- Up to four targets are probed concurrently. Each target updates its status/history as soon as its own probe completes; the next round starts after every target in the current round finishes, followed by the selected delay. The interval is therefore a delay after a complete round, not a fixed per-target cadence.
-- A slow or stalled probe no longer blocks the other worker slots, but a round still waits for all targets before starting the next round. Android's system DNS resolver may have platform-controlled blocking behavior.
+- Up to four targets are probed concurrently, with an independent fixed-delay schedule per target. Each target's next probe is scheduled after its previous probe completes plus the selected interval; a slow target does not delay the cadence or status updates of other targets.
+- A target never overlaps its own probes, including when its interval is changed while a probe is in flight. Android's system DNS resolver may have platform-controlled blocking behavior; if all four workers are occupied by stalled resolver calls, additional targets wait for an available worker.
 - Alert state is held in the running service; restarting the service resets transition tracking. Android notification permission and channel settings control whether alerts are visible.
 - Android background execution and battery restrictions still apply.
 - The declared `specialUse` foreground-service type requires policy review and justification before Google Play distribution.
