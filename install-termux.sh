@@ -8,11 +8,11 @@ fi
 
 echo "== NETWATCH Termux installer =="
 pkg update -y
-pkg install -y python git clang make
+pkg install -y python git
 
-echo "Installing NETWATCH terminal dependencies…"
-python -m pip install --user --upgrade "textual>=0.80" "psutil>=5.9" "icmplib>=3.0"
-python -m pip install --user --upgrade "git+https://github.com/michaelkage/NETWATCH.git@main"
+echo "Installing NETWATCH Terminal (Android-compatible dependencies)…"
+python -m pip install --user --upgrade \
+  "git+https://github.com/michaelkage/NETWATCH.git@main#egg=netwatch-monitor[terminal]"
 
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PREFIX/bin:$PATH"
@@ -33,4 +33,4 @@ echo "Start it with: netwatch-tui"
 echo "Example:       netwatch-tui --target 1.1.1.1 --target google.com"
 echo
 echo "Note: ICMP availability depends on Android kernel and Termux permissions."
-echo "DNS, TCP and HTTP probe modes are planned for the terminal interface."
+echo "TCP is the default probe and does not require raw-socket privileges."

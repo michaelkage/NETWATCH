@@ -1,0 +1,92 @@
+name: NETWATCH Android Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (without the v prefix)"
+        required: true
+        default: "0.1.0"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: netwatch-android-release
+  cancel-in-progress: false
+
+jobs:
+  android-release:
+    name: Build and publish Android release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate release version
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Version must look like 0.1.0 or 0.1.0-rc.1" >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=v$RELEASE_VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Install Android SDK platform
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager_path="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          if [ -z "$sdkmanager_path" ]; then
+            echo "Android SDK command-line tools were not found under $sdk_root" >&2
+            exit 1
+          fi
+          yes | "$sdkmanager_path" --licenses || true
+          "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build Android APK
+        working-directory: android
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Stage release assets
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/NETWATCH-Android.apk
+          cp install-termux.sh release-assets/NETWATCH-Termux-Installer.sh
+          cd release-assets
+          sha256sum NETWATCH-Android.apk NETWATCH-Termux-Installer.sh > SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: main
+          name: NETWATCH ${{ env.RELEASE_TAG }} — Android
+          body: |
+            First Android-focused NETWATCH release.
+
+            **Downloads**
+            - NETWATCH-Android.apk — sideloadable debug-signed APK.
+            - NETWATCH-Termux-Installer.sh — installs the terminal dashboard in Termux.
+
+            **Important:** The APK is debug-signed for testing and sideloading. It is not a Play Store production-signed build. Android probes support TCP, DNS and HTTPS; the Termux dashboard uses the Python monitoring core and TCP is the default probe.
+          files: |
+            release-assets/NETWATCH-Android.apk
+            release-assets/NETWATCH-Termux-Installer.sh
+            release-assets/SHA256SUMS.txt
+          generate_release_notes: true
+          make_latest: true
