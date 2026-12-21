@@ -321,3 +321,21 @@ jobs:
         with:
           generate_release_notes: true
           files: release-assets/*
+
+  rust-core:
+    name: Rust core verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Rust tests
+        run: cargo test --workspace --all-targets
+      - name: Run Rust Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build optimized Rust workspace
+        run: cargo build --workspace --release
