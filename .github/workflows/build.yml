@@ -264,6 +264,46 @@ jobs:
             NETWATCH-linux-x64.tar.gz
           if-no-files-found: error
 
+  rust-cli:
+    name: Rust CLI - ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+          - os: windows-latest
+            platform: windows-x64
+          - os: macos-15-intel
+            platform: macos-native
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build native Rust CLI
+        run: cargo build --release -p netwatch-cli
+      - name: Smoke-test Rust CLI (Unix)
+        if: runner.os != 'Windows'
+        run: ./target/release/netwatch-rs --help
+      - name: Smoke-test Rust CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./target/release/netwatch-rs.exe --help
+      - name: Stage Rust CLI (Unix)
+        if: runner.os != 'Windows'
+        run: cp target/release/netwatch-rs NETWATCH-rs-cli
+      - name: Stage Rust CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Copy-Item target/release/netwatch-rs.exe NETWATCH-rs-cli.exe
+      - name: Upload Rust CLI
+        uses: actions/upload-artifact@v4
+        with:
+          name: NETWATCH-rust-cli-${{ matrix.platform }}
+          path: NETWATCH-rs-cli*
+          if-no-files-found: error
+
   android-package:
     name: Package Android APK and Termux installer
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -307,7 +347,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [package, android-package]
+    needs: [package, android-package, rust-cli]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -12,7 +12,7 @@ The CI pipeline produces these packages for the supported x64 platforms:
 | macOS Intel x64 | `NETWATCH-macos-native.dmg` | `NETWATCH-macos-native.zip` |
 | Linux amd64 | `NETWATCH-linux-x64.deb` | `NETWATCH-linux-x64.tar.gz` |
 
-For pull requests and branch builds, download the files from the workflow's **Artifacts** section. Tagged GitHub Releases receive the package files automatically.
+For pull requests and branch builds, download the files from the workflow's **Artifacts** section. Tagged GitHub Releases receive the desktop packages, standalone Rust CLI binaries, Android APK and Termux installer automatically.
 
 **Platform notes**
 - Windows setup installs NETWATCH for all users, creates a Start-menu shortcut and includes an uninstaller. A desktop shortcut is optional.
