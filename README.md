@@ -59,6 +59,24 @@ curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install-t
 
 Launch with `netwatch-tui`. The terminal edition is independent of the native Android APK. The APK is a standalone Kotlin + Jetpack Compose app and does not require Termux. ICMP availability can vary by Android kernel and device permissions; a missing ICMP response does not necessarily mean the internet is unavailable.
 
+## Native Rust probe runner
+
+The Rust workspace includes a native asynchronous CLI alongside the existing Python desktop/TUI and Kotlin Android applications. This is an additive engine milestone; the existing app interfaces have not yet been switched over to Rust.
+
+Build and run from the repository root with Rust stable:
+
+```sh
+cargo run --release -p netwatch-cli -- --target 1.1.1.1:443 --target dns://example.com
+```
+
+Supported target forms are legacy `host[:port]`, `tcp://host:port`, `dns://hostname`, `https://hostname/path`, and `icmp://IP`. The CLI emits one JSON object per probe. Use `--count 0` for continuous monitoring until Ctrl+C; `--interval-seconds`, `--timeout-ms`, `--concurrency`, and `--resolver` configure the engine. ICMP may require OS-specific raw-socket permissions.
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo bench -p netwatch-core
+```
+
 ## Android app
 
 The standalone Android app supports multiple saved targets and protocol-aware TCP, DNS resolution, and HTTPS health probes, with a foreground service, per-target status/latency, a local SQLite probe journal, and configurable outage/latency notifications. It does not require Termux. The current CI package is a debug-signed APK for sideload testing, not a production Play Store release. See [android/README.md](android/README.md) for supported target syntax and limitations.

@@ -161,13 +161,18 @@ impl DnsResolver {
             .await
             .map_err(|error| ProbeError::Dns(error.to_string()))?;
         timeout(self.config.timeout, async {
+            // Connected UDP sockets accept responses only from the configured resolver.
             socket
-                .send_to(&packet, self.config.nameserver)
+                .connect(self.config.nameserver)
+                .await
+                .map_err(|error| ProbeError::Dns(error.to_string()))?;
+            socket
+                .send(&packet)
                 .await
                 .map_err(|error| ProbeError::Dns(error.to_string()))?;
             let mut response = [0_u8; DNS_MAX_PACKET];
-            let (length, _) = socket
-                .recv_from(&mut response)
+            let length = socket
+                .recv(&mut response)
                 .await
                 .map_err(|error| ProbeError::Dns(error.to_string()))?;
             parse_dns_response(&response[..length], u16::from_be_bytes([packet[0], packet[1]]))
@@ -350,8 +355,10 @@ pub async fn run_targets(
     sender: mpsc::Sender<ProbeResult>,
     cancellation: CancellationToken,
 ) {
+    let interval = interval.max(Duration::from_millis(1));
     let mut tasks = JoinSet::new();
-    for target in targets {
+    let mut seen = std::collections::HashSet::with_capacity(targets.len());
+    for target in targets.into_iter().filter(|target| seen.insert(target.display())) {
         let engine = Arc::clone(&engine);
         let sender = sender.clone();
         let token = cancellation.child_token();

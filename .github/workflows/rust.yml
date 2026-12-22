@@ -38,5 +38,7 @@ jobs:
         run: cargo test --workspace --all-targets
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Build optimized core
+      - name: Build optimized workspace
         run: cargo build --workspace --release
+      - name: Compile Criterion benchmarks
+        run: cargo bench -p netwatch-core --no-run
