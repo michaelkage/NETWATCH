@@ -10,7 +10,7 @@ use std::{
 use surge_ping::{Client as IcmpClient, Config as IcmpConfig, ICMP, PingIdentifier, PingSequence};
 use thiserror::Error;
 use tokio::{
-    net::{TcpStream, UdpSocket, lookup_host},
+    net::{TcpStream, UdpSocket},
     sync::{OnceCell, Semaphore, mpsc},
     task::JoinSet,
     time::timeout,
