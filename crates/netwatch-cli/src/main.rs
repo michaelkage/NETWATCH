@@ -43,11 +43,13 @@ fn protocol_name(protocol: ProbeProtocol) -> &'static str {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    if args.timeout_ms == 0 || args.interval_seconds == 0 || args.concurrency == 0 {
-        return Err("timeout, interval and concurrency must be positive".into());
+    if args.timeout_ms == 0 || args.interval_seconds == 0 || args.concurrency == 0 || args.concurrency > 1024 {
+        return Err(std::io::Error::other(
+            "timeout and interval must be positive; concurrency must be between 1 and 1024",
+        ).into());
     }
     let targets = args.target.iter()
-        .map(|raw| ProbeTarget::parse(raw).map_err(|error| format!("{raw}: {error}")))
+        .map(|raw| ProbeTarget::parse(raw).map_err(|error| std::io::Error::other(format!("{raw}: {error}"))))
         .collect::<Result<Vec<_>, _>>()?;
     if targets.is_empty() {
         return Err("at least one valid target is required".into());
@@ -62,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         dns: DnsResolverConfig { nameserver: args.resolver, timeout },
     })?);
     let expected = if args.count == 0 { None } else { Some(args.count.saturating_mul(targets.len())) };
-    let (sender, mut receiver) = mpsc::channel(args.concurrency.max(1) * 2);
+    let (sender, mut receiver) = mpsc::channel(args.concurrency.saturating_mul(2).clamp(2, 4096));
     let cancellation = CancellationToken::new();
     let runner = tokio::spawn(run_targets(engine, targets, interval, sender, cancellation.clone()));
 

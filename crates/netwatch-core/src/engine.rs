@@ -206,6 +206,11 @@ impl ProbeEngine {
                 "max_concurrency must be at least one",
             ));
         }
+        if config.max_concurrency > 1024 {
+            return Err(ProbeError::InvalidConfig(
+                "max_concurrency cannot exceed 1024",
+            ));
+        }
         if config.dns.timeout.is_zero() {
             return Err(ProbeError::InvalidConfig("DNS timeout must be positive"));
         }
@@ -533,12 +538,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejects_zero_concurrency() {
-        let config = ProbeEngineConfig {
-            max_concurrency: 0,
-            ..ProbeEngineConfig::default()
-        };
-        assert!(ProbeEngine::new(config).is_err());
+    async fn rejects_invalid_concurrency_limits() {
+        for max_concurrency in [0, 1025] {
+            let config = ProbeEngineConfig {
+                max_concurrency,
+                ..ProbeEngineConfig::default()
+            };
+            assert!(ProbeEngine::new(config).is_err());
+        }
     }
 
     #[tokio::test]
@@ -568,6 +575,27 @@ mod tests {
             .probe_once(&target, &CancellationToken::new())
             .await;
         assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn duplicate_targets_are_scheduled_only_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let target = ProbeTarget::parse(&address.to_string()).unwrap();
+        let engine = Arc::new(ProbeEngine::new(ProbeEngineConfig::default()).unwrap());
+        let (tx, mut rx) = mpsc::channel(8);
+        let token = CancellationToken::new();
+        let runner = tokio::spawn(run_targets(
+            engine,
+            vec![target.clone(), target],
+            Duration::from_secs(1),
+            tx,
+            token.clone(),
+        ));
+        assert!(timeout(Duration::from_secs(1), rx.recv()).await.unwrap().is_some());
+        assert!(timeout(Duration::from_millis(50), rx.recv()).await.is_err());
+        token.cancel();
+        runner.await.unwrap();
     }
 
     #[tokio::test]

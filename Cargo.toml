@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/netwatch-core"]
+members = ["crates/netwatch-core", "crates/netwatch-cli"]
 
 [workspace.package]
 version = "0.2.0"
