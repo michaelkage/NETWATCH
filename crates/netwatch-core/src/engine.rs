@@ -361,12 +361,16 @@ pub async fn run_targets(
                     break;
                 }
                 let result = engine.probe_once(&target, &token).await;
-                if matches!(result, Err(ProbeError::Cancelled)) && token.is_cancelled() {
+                if matches!(&result, Err(ProbeError::Cancelled)) && token.is_cancelled() {
                     break;
                 }
-                let _ = sender
+                if sender
                     .send(ProbeResult::from_result(&target, result))
-                    .await;
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
                 tokio::select! {
                     _ = token.cancelled() => break,
                     _ = tokio::time::sleep(interval) => {}
