@@ -71,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let expected = if args.count == 0 { None } else { Some(args.count.saturating_mul(targets.len())) };
     let (sender, mut receiver) = mpsc::channel(args.concurrency.saturating_mul(2).clamp(2, 4096));
     let cancellation = CancellationToken::new();
-    let runner = tokio::spawn(run_targets(engine, targets, interval, sender, cancellation.clone()));
+    let runner = tokio::spawn(run_targets(engine, targets, sender, cancellation.clone()));
 
     let signal_token = cancellation.clone();
     let signal = tokio::spawn(async move {

@@ -356,11 +356,10 @@ impl ProbeEngine {
 pub async fn run_targets(
     engine: Arc<ProbeEngine>,
     targets: Vec<ProbeTarget>,
-    interval: Duration,
     sender: mpsc::Sender<ProbeResult>,
     cancellation: CancellationToken,
 ) {
-    let interval = interval.max(Duration::from_millis(1));
+    let interval = engine.config.interval;
     let mut tasks = JoinSet::new();
     let mut seen = std::collections::HashSet::with_capacity(targets.len());
     for target in targets.into_iter().filter(|target| seen.insert(target.display())) {
@@ -582,13 +581,15 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let target = ProbeTarget::parse(&address.to_string()).unwrap();
-        let engine = Arc::new(ProbeEngine::new(ProbeEngineConfig::default()).unwrap());
+        let engine = Arc::new(ProbeEngine::new(ProbeEngineConfig {
+            interval: Duration::from_secs(1),
+            ..ProbeEngineConfig::default()
+        }).unwrap());
         let (tx, mut rx) = mpsc::channel(8);
         let token = CancellationToken::new();
         let runner = tokio::spawn(run_targets(
             engine,
             vec![target.clone(), target],
-            Duration::from_secs(1),
             tx,
             token.clone(),
         ));
@@ -615,7 +616,6 @@ mod tests {
                 ProbeTarget::parse(&address.to_string()).unwrap(),
                 ProbeTarget::parse(&address.to_string()).unwrap(),
             ],
-            Duration::from_millis(40),
             tx,
             token.clone(),
         ));
