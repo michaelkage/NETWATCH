@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{collections::HashSet, net::SocketAddr, sync::Arc, time::Duration};
 
 use clap::Parser;
 use netwatch_core::{
@@ -54,6 +54,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if targets.is_empty() {
         return Err("at least one valid target is required".into());
     }
+    let mut seen = HashSet::with_capacity(targets.len());
+    let targets: Vec<_> = targets
+        .into_iter()
+        .filter(|target| seen.insert(target.display()))
+        .collect();
 
     let timeout = Duration::from_millis(args.timeout_ms);
     let interval = Duration::from_secs(args.interval_seconds);
