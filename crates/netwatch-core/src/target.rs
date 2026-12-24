@@ -58,7 +58,7 @@ impl ProbeTarget {
             validate_host(host)?;
             return Ok(Self {
                 protocol: ProbeProtocol::Dns,
-                host: host.trim_end_matches('.').to_ascii_lowercase(),
+                host: host.trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase(),
                 port: None,
                 path: None,
             });
@@ -261,6 +261,13 @@ mod tests {
         let target = ProbeTarget::parse("[2001:db8::1]:443").unwrap();
         assert_eq!(target.host(), "2001:db8::1");
         assert_eq!(target.display(), "[2001:db8::1]:443");
+    }
+
+    #[test]
+    fn normalizes_bracketed_dns_ipv6_literals() {
+        let target = ProbeTarget::parse("dns://[2001:db8::1]").unwrap();
+        assert_eq!(target.host(), "2001:db8::1");
+        assert_eq!(target.display(), "dns://2001:db8::1");
     }
 
     #[test]

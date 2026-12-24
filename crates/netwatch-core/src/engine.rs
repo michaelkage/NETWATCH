@@ -217,7 +217,7 @@ impl ProbeEngine {
 
         let client = reqwest::Client::builder()
             .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
+            .redirect(reqwest::redirect::Policy::limited(10))
             .connect_timeout(config.timeout)
             .timeout(config.timeout)
             .build()
