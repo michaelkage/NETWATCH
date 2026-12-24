@@ -273,12 +273,10 @@ impl ProbeEngine {
                 .map_err(|error| ProbeError::Network(error.to_string()))?;
             }
             ProbeProtocol::Dns => {
-                timeout(
-                    self.config.timeout,
-                    self.dns.resolve(target.host()),
-                )
-                .await
-                .map_err(|_| ProbeError::Timeout)??;
+                // Each A/AAAA request has its own DNS timeout. Do not wrap the
+                // pair in the general probe timeout: one family may time out
+                // while the other has already returned a valid answer.
+                self.dns.resolve(target.host()).await?;
             }
             ProbeProtocol::Https => {
                 let host = if target.host().contains(':') {

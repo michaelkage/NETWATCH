@@ -292,11 +292,11 @@ jobs:
         run: ./target/release/netwatch-rs.exe --help
       - name: Stage Rust CLI (Unix)
         if: runner.os != 'Windows'
-        run: cp target/release/netwatch-rs NETWATCH-rs-cli
+        run: cp target/release/netwatch-rs NETWATCH-rs-cli-${{ matrix.platform }}
       - name: Stage Rust CLI (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Copy-Item target/release/netwatch-rs.exe NETWATCH-rs-cli.exe
+        run: Copy-Item target/release/netwatch-rs.exe NETWATCH-rs-cli-${{ matrix.platform }}.exe
       - name: Upload Rust CLI
         uses: actions/upload-artifact@v4
         with:
