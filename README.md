@@ -69,7 +69,7 @@ Build and run from the repository root with Rust stable:
 cargo run --release -p netwatch-cli -- --target 1.1.1.1:443 --target dns://example.com
 ```
 
-Supported target forms are legacy `host[:port]`, `tcp://host:port`, `dns://hostname`, `https://hostname/path`, and `icmp://IP`. The CLI emits one JSON object per probe. Use `--count 0` for continuous monitoring until Ctrl+C; `--interval-seconds`, `--timeout-ms`, `--concurrency`, and `--resolver` configure the engine. ICMP may require OS-specific raw-socket permissions.
+Supported target forms are legacy `host[:port]`, `tcp://host:port`, `dns://hostname`, `https://hostname/path`, and `icmp://IP`. The CLI automatically opens a live terminal dashboard when run interactively and emits one JSON object per probe when its output is piped. The dashboard shows each target's state, latest latency, rolling packet loss, average latency, and p95 latency. Use `--output terminal` or `--output json` to force a format. Interactive runs monitor continuously by default; use `--count 1` for a one-shot dashboard or `--count 0` for continuous output. Piped runs default to one probe per target. `--interval-seconds`, `--timeout-ms`, `--concurrency`, and `--resolver` configure the engine. ICMP may require OS-specific raw-socket permissions.
 
 ```sh
 cargo test --workspace
