@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,12 +41,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val Background = Color(0xFF07110E)
 private val Panel = Color(0xFF101D18)
 private val Accent = Color(0xFF00E69A)
 private val Muted = Color(0xFF8AA99A)
 private val Warning = Color(0xFFFFB86B)
+private val Border = Color(0xFF234338)
+private val Cyan = Color(0xFF73DCE8)
 
 private data class TargetStatus(val success: Boolean, val latency: Double?, val error: String?, val timestamp: Long)
 
@@ -52,10 +58,12 @@ class MainActivity : ComponentActivity() {
     private val results = mutableStateMapOf<String, TargetStatus>()
     private val historyRows = mutableStateListOf<HistorySample>()
     private val historyExecutor = Executors.newSingleThreadExecutor()
+    private val historyLoadPending = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var running by mutableStateOf(false)
     private var historyCount by mutableStateOf(0L)
-    private var intervalSeconds by mutableIntStateOf(5)
+    private var intervalSeconds by mutableIntStateOf(60)
+    private var networkValidated by mutableStateOf(false)
     private var failureAlerts by mutableStateOf(true)
     private var latencyAlerts by mutableStateOf(false)
     private var latencyThresholdMs by mutableIntStateOf(500)
@@ -82,6 +90,16 @@ class MainActivity : ComponentActivity() {
     }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == MonitorService.ACTION_NETWORK_STATE) {
+                networkValidated = intent.getBooleanExtra(MonitorService.EXTRA_NETWORK_VALIDATED, false)
+                status = when {
+                    !running && networkValidated -> "INTERNET AVAILABLE"
+                    !running -> "MONITORING STOPPED"
+                    networkValidated -> "INTERNET AVAILABLE • PROBES RESUMED"
+                    else -> "INTERNET UNAVAILABLE • PROBES PAUSED"
+                }
+                return
+            }
             if (intent?.action != MonitorService.ACTION_RESULT) return
             val host = intent.getStringExtra(MonitorService.EXTRA_HOST) ?: return
             results[host] = TargetStatus(
@@ -91,7 +109,7 @@ class MainActivity : ComponentActivity() {
                 intent.getLongExtra(MonitorService.EXTRA_TIMESTAMP, System.currentTimeMillis())
             )
             historyCount = intent.getLongExtra(MonitorService.EXTRA_HISTORY_COUNT, historyCount)
-            status = "${results.values.count { it.success }} / ${targets.size} TARGETS RESPONDING"
+            status = if (!networkValidated) "INTERNET UNAVAILABLE • PROBES PAUSED" else "${results.values.count { it.success }} / ${targets.size} TARGETS RESPONDING"
             loadHistory()
         }
     }
@@ -102,11 +120,14 @@ class MainActivity : ComponentActivity() {
         targets = saved?.split("\n")?.mapNotNull { ProbeTarget.parse(it)?.display }
             ?.distinct()?.ifEmpty { listOf("1.1.1.1:443") } ?: listOf("1.1.1.1:443")
         val preferences = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        intervalSeconds = preferences.getInt(KEY_INTERVAL_SECONDS, 5).coerceIn(5, 60)
+        intervalSeconds = preferences.getInt(KEY_INTERVAL_SECONDS, 60).coerceIn(10, 60)
         failureAlerts = preferences.getBoolean(KEY_FAILURE_ALERTS, true)
         latencyAlerts = preferences.getBoolean(KEY_LATENCY_ALERTS, false)
         latencyThresholdMs = preferences.getInt(KEY_LATENCY_THRESHOLD_MS, 500).coerceIn(100, 5000)
-        val filter = IntentFilter(MonitorService.ACTION_RESULT)
+        val filter = IntentFilter().apply {
+            addAction(MonitorService.ACTION_RESULT)
+            addAction(MonitorService.ACTION_NETWORK_STATE)
+        }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
             @Suppress("DEPRECATION")
@@ -115,7 +136,18 @@ class MainActivity : ComponentActivity() {
         loadHistory()
 
         setContent {
-            MaterialTheme {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Accent,
+                    secondary = Cyan,
+                    background = Background,
+                    surface = Panel,
+                    onPrimary = Background,
+                    onBackground = Color.White,
+                    onSurface = Color.White,
+                    error = Warning
+                )
+            ) {
                 Surface(Modifier.fillMaxSize(), color = Background) {
                     var input by remember { mutableStateOf("") }
                     var historyFilter by remember { mutableStateOf("ALL") }
@@ -126,21 +158,45 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("N E T W A T C H", color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("NETWORK COMMAND CENTRE", color = Muted, fontSize = 11.sp)
-                        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Accent.copy(alpha = 0.12f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Accent.copy(alpha = 0.35f))
+                            ) {
+                                Icon(Icons.Rounded.WifiTethering, contentDescription = "NETWATCH", tint = Accent,
+                                    modifier = Modifier.padding(9.dp).size(25.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("NETWATCH", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                                Text("NETWORK COMMAND CENTRE", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+                            }
+                            Surface(shape = RoundedCornerShape(50), color = if (running) Accent.copy(alpha = 0.13f) else Panel) {
+                                Text(if (running) "LIVE" else "STANDBY", color = if (running) Accent else Muted,
+                                    fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
+                            }
+                        }
+                        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).border(1.dp, Border, RoundedCornerShape(24.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (running) "LIVE MONITOR" else "STANDBY", color = Muted, fontSize = 11.sp)
                             Spacer(Modifier.height(12.dp))
                             Surface(shape = CircleShape, color = if (running) Color(0xFF103B2D) else Color(0xFF1B2923)) {
                                 Column(Modifier.padding(horizontal = 35.dp, vertical = 25.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(if (!running) "STANDBY" else if (results.values.any { it.success }) "ONLINE" else "CHECKING",
-                                        color = if (results.values.any { it.success }) Accent else Warning, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (!running) "STANDBY" else if (!networkValidated) "NO INTERNET" else if (results.values.any { it.success }) "ONLINE" else "CHECKING",
+                                        color = if (running && networkValidated && results.values.any { it.success }) Accent else Warning, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                     Text("${results.values.count { it.success }} / ${targets.size}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                                     Text("TARGETS RESPONDING", color = Muted, fontSize = 9.sp)
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
-                            Text(status, color = Muted, fontSize = 10.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(if (networkValidated) Icons.Rounded.CheckCircle else Icons.Rounded.CloudOff,
+                                    contentDescription = null, tint = if (networkValidated) Accent else Warning, modifier = Modifier.size(14.dp))
+                                Text(status, color = if (running && !networkValidated) Warning else Muted, fontSize = 10.sp)
+                            }
                         }
 
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,6 +215,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }, colors = ButtonDefaults.buttonColors(containerColor = Accent), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Background, modifier = Modifier.size(17.dp))
                                 Text("ADD", color = Background, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -166,23 +223,31 @@ class MainActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(onClick = { requestStart() }, enabled = !running && targets.isNotEmpty(), modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Background, modifier = Modifier.size(18.dp))
                                 Text("START MONITOR", color = Background, fontWeight = FontWeight.Bold)
                             }
-                            OutlinedButton(onClick = { stopMonitoring() }, enabled = running, modifier = Modifier.weight(1f)) { Text("STOP") }
+                            OutlinedButton(onClick = { stopMonitoring() }, enabled = running, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("STOP")
+                            }
                         }
 
                         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Metric("PROBES", targets.mapNotNull { ProbeTarget.parse(it)?.protocol }.distinct().joinToString(" / ").ifEmpty { "NONE" })
-                            Metric("PROBE INTERVAL", "${intervalSeconds}s")
-                            Metric("HISTORY", historyCount.toString())
+                            Metric("CHECK RATE", "${intervalSeconds}s")
+                            Metric("POWER MODE", when { intervalSeconds >= 60 -> "ECO"; intervalSeconds >= 30 -> "BALANCED"; else -> "FAST" })
                         }
                         Row(
                             Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Text("PROBE INTERVAL", color = Muted, fontSize = 9.sp)
-                            listOf(5, 10, 15, 30, 60).forEach { seconds ->
+                            Column(Modifier.weight(1f)) {
+                                Text("CHECK FREQUENCY", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("Slower checks use less battery and data.", color = Muted, fontSize = 9.sp)
+                            }
+                            listOf(10, 30, 60).forEach { seconds ->
                                 FilterChip(
                                     selected = intervalSeconds == seconds,
                                     onClick = {
@@ -191,15 +256,33 @@ class MainActivity : ComponentActivity() {
                                             .putInt(KEY_INTERVAL_SECONDS, seconds).apply()
                                         if (running) updateServiceTargets()
                                     },
-                                    label = { Text("${seconds}s", fontSize = 9.sp) }
+                                    label = { Text(when (seconds) { 10 -> "FAST"; 30 -> "30s"; else -> "ECO" }, fontSize = 9.sp) }
                                 )
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp))
+                                .border(1.dp, Border, RoundedCornerShape(16.dp)).padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.BatterySaver, contentDescription = null, tint = Accent, modifier = Modifier.size(27.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("BATTERY-FRIENDLY BY DEFAULT", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                                Text("60-second ECO checks. When the screen is off or Android Battery Saver is on, checks automatically stretch to 120 seconds. Only two probes run at once.",
+                                    color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                                Text("When Android reports no validated internet, active probes pause instead of retrying over and over.",
+                                    color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
                             }
                         }
                         Column(
                             Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("ALERT RULES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = Accent, modifier = Modifier.size(17.dp))
+                                Text("ALERT RULES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Target failure alerts", color = Color.White, fontSize = 12.sp)
@@ -244,7 +327,17 @@ class MainActivity : ComponentActivity() {
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(13.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(host, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Icon(
+                                            when (ProbeTarget.parse(host)?.protocol) {
+                                                ProbeProtocol.DNS -> Icons.Rounded.Dns
+                                                ProbeProtocol.HTTPS -> Icons.Rounded.Language
+                                                else -> Icons.Rounded.NetworkCheck
+                                            },
+                                            contentDescription = null, tint = Cyan, modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(host, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    }
                                     val line = when {
                                         sample == null -> "WAITING FOR FIRST PROBE"
                                         sample.success -> "ONLINE • " + String.format(Locale.US, "%.1f ms", sample.latency)
@@ -261,17 +354,26 @@ class MainActivity : ComponentActivity() {
                                     results.remove(host)
                                     saveTargets()
                                     if (running) updateServiceTargets()
-                                }) { Text("REMOVE", color = Warning, fontSize = 10.sp) }
+                                }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove target", tint = Warning, modifier = Modifier.size(17.dp))
+                                }
                             }
                         }
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("RECENT PROBES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Icon(Icons.Rounded.History, contentDescription = null, tint = Accent, modifier = Modifier.size(17.dp))
+                                Text("RECENT PROBES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
                             OutlinedButton(
                                 onClick = { exportDocument.launch("netwatch-history-${System.currentTimeMillis()}.csv") },
                                 enabled = historyCount > 0,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) { Text("EXPORT CSV", fontSize = 9.sp, color = Accent) }
+                            ) {
+                                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(15.dp), tint = Accent)
+                                Spacer(Modifier.width(4.dp))
+                                Text("EXPORT CSV", fontSize = 9.sp, color = Accent)
+                            }
                         }
                         Text("${filteredHistory.size} / ${historyRows.size} recent samples shown • export includes full history", color = Muted, fontSize = 9.sp)
                         if (historyRows.isNotEmpty()) {
@@ -341,17 +443,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadHistory() {
-        if (historyExecutor.isShutdown) return
+        if (historyExecutor.isShutdown || !historyLoadPending.compareAndSet(false, true)) return
         historyExecutor.execute {
-            val snapshot = runCatching {
-                MonitorDatabase(applicationContext).use { database ->
-                    database.recentSamples(50) to database.sampleCount()
+            try {
+                val snapshot = runCatching {
+                    MonitorDatabase(applicationContext).use { database ->
+                        database.recentSamples(50) to database.sampleCount()
+                    }
+                }.getOrNull()
+                if (snapshot != null) {
+                    mainHandler.post {
+                        historyRows.clear()
+                        historyRows.addAll(snapshot.first)
+                        historyCount = snapshot.second
+                    }
                 }
-            }.getOrNull() ?: return@execute
-            mainHandler.post {
-                historyRows.clear()
-                historyRows.addAll(snapshot.first)
-                historyCount = snapshot.second
+            } finally {
+                historyLoadPending.set(false)
             }
         }
     }
