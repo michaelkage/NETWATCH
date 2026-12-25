@@ -12,7 +12,7 @@ The CI pipeline produces these packages for the supported x64 platforms:
 | macOS Intel x64 | `NETWATCH-macos-native.dmg` | `NETWATCH-macos-native.zip` |
 | Linux amd64 | `NETWATCH-linux-x64.deb` | `NETWATCH-linux-x64.tar.gz` |
 
-For pull requests and branch builds, download the files from the workflow's **Artifacts** section. Tagged GitHub Releases receive the package files automatically.
+For pull requests and branch builds, download the files from the workflow's **Artifacts** section. Tagged GitHub Releases receive the desktop packages, standalone Rust CLI binaries, Android APK and Termux installer automatically.
 
 **Platform notes**
 - Windows setup installs NETWATCH for all users, creates a Start-menu shortcut and includes an uninstaller. A desktop shortcut is optional.
@@ -58,6 +58,24 @@ curl -fsSL https://raw.githubusercontent.com/michaelkage/NETWATCH/main/install-t
 ```
 
 Launch with `netwatch-tui`. The terminal edition is independent of the native Android APK. The APK is a standalone Kotlin + Jetpack Compose app and does not require Termux. ICMP availability can vary by Android kernel and device permissions; a missing ICMP response does not necessarily mean the internet is unavailable.
+
+## Native Rust probe runner
+
+The Rust workspace includes a native asynchronous CLI alongside the existing Python desktop/TUI and Kotlin Android applications. This is an additive engine milestone; the existing app interfaces have not yet been switched over to Rust.
+
+Build and run from the repository root with Rust stable:
+
+```sh
+cargo run --release -p netwatch-cli -- --target 1.1.1.1:443 --target dns://example.com
+```
+
+Supported target forms are legacy `host[:port]`, `tcp://host:port`, `dns://hostname`, `https://hostname/path`, and `icmp://IP`. The CLI emits one JSON object per probe. Use `--count 0` for continuous monitoring until Ctrl+C; `--interval-seconds`, `--timeout-ms`, `--concurrency`, and `--resolver` configure the engine. ICMP may require OS-specific raw-socket permissions.
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo bench -p netwatch-core
+```
 
 ## Android app
 
