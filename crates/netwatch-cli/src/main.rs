@@ -101,7 +101,7 @@ fn render_dashboard(rows: &BTreeMap<String, TargetRow>, started: Instant, interv
                 "\x1b[1;32m",
                 result.latency_ms.map(|v| format!("{v:.1} ms")).unwrap_or_else(|| "—".into()),
             ),
-            Some(result) => ("OFFLINE", "\x1b[1;31m", "—".into()),
+            Some(_) => ("OFFLINE", "\x1b[1;31m", "—".into()),
             None => ("WAITING", "\x1b[2;37m", "—".into()),
         };
         let target = if target.chars().count() > 34 {
