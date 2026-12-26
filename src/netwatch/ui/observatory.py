@@ -43,7 +43,6 @@ from netwatch.core.storage import HistoryStore
 from netwatch.network.discovery import discover_neighbours
 from netwatch.network.interfaces import default_interface_name, interface_counters
 
-
 DARK = {
     "background": "#0B1016", "panel": "#121B24", "panel_alt": "#17232E",
     "border": "#293B49", "text": "#EDF4F8", "muted": "#91A3B2",

@@ -13,14 +13,14 @@ import subprocess
 import sys
 import threading
 from dataclasses import replace
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable
 from urllib.parse import urlsplit
 
 from netwatch.core.engine import (
-    MonitorTarget,
     MonitoringEngine,
+    MonitorTarget,
     ProbeKind,
     ProbeResult,
 )
