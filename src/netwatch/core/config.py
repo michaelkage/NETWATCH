@@ -14,7 +14,8 @@ DEFAULTS: dict[str, Any] = {
     "probe_timeout": 2.0,
     "history_retention_days": 30,
     "max_concurrent_probes": 8,
-    "theme": "dark",
+    "theme": "system",
+    "monitoring_profile": "balanced",
     "minimize_to_tray": False,
     "start_minimized": False,
     "default_target": "4.2.2.2",
@@ -87,6 +88,9 @@ class Settings:
         theme = self.values.get("theme")
         if not isinstance(theme, str) or theme not in {"dark", "light", "system"}:
             self.values["theme"] = DEFAULTS["theme"]
+        profile = self.values.get("monitoring_profile")
+        if not isinstance(profile, str) or profile not in {"battery_saver", "balanced", "live"}:
+            self.values["monitoring_profile"] = DEFAULTS["monitoring_profile"]
         for key in ("minimize_to_tray", "start_minimized", "check_for_updates"):
             if not isinstance(self.values.get(key), bool):
                 self.values[key] = DEFAULTS[key]
