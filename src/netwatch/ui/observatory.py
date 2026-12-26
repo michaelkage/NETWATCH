@@ -162,7 +162,7 @@ def _active_wifi_info() -> tuple[str | None, str | None]:
                 if not match or not (line.lstrip().startswith("*") or line.lstrip().startswith("yes")):
                     continue
                 prefix = line[:match.start()].strip().lstrip("*").strip()
-                name = prefix.split(None, 1)[-1].strip() if prefix else None
+                name = prefix or None
                 bssid = match.group(0).upper()
                 if name:
                     break
