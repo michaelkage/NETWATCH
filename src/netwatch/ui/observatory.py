@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QInputDialog,
     QLabel,
     QListWidget,
@@ -38,8 +37,8 @@ from PySide6.QtWidgets import (
 from netwatch.core.config import Settings
 from netwatch.core.engine import MonitorTarget, ProbeKind, ProbeResult
 from netwatch.core.health import ConnectionMetrics, HealthBand, score_connection
-from netwatch.core.statistics import TargetStatistics
 from netwatch.core.rust_engine import create_monitoring_engine
+from netwatch.core.statistics import TargetStatistics
 from netwatch.core.storage import HistoryStore
 from netwatch.network.discovery import discover_neighbours
 from netwatch.network.interfaces import default_interface_name, interface_counters

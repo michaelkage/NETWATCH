@@ -68,7 +68,7 @@ def test_same_device_is_remembered_separately_on_each_network(tmp_path):
     assert store.devices_for_network(office)[0]["address"] == "10.0.0.20"
     store.close()
 
- 
+
 def test_network_profile_names_are_case_sensitive(tmp_path):
     store = HistoryStore(tmp_path / "history.sqlite3")
     upper = store.upsert_network_profile("Home")
