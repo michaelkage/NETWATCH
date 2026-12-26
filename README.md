@@ -105,7 +105,7 @@ pytest
 
 ## Measurements and limitations
 
-- The desktop health score uses a bounded window of HTTPS probe results: availability, response time, response-time variation and failed checks.
+- The desktop health score uses a bounded window of HTTPS probe results: availability, response time and response-time variation. Independent packet-delivery scoring is omitted until a separate measurement is available.
 - The score requires at least three samples. Confidence increases with sample count and with the amount of measured data available. Missing measurements are excluded and disclosed.
 - ICMP reachability is displayed as a separate diagnostic. Some networks block ICMP.
 - Interface byte counters report traffic since system start. They are not an internet speed test.
