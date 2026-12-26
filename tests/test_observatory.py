@@ -17,7 +17,7 @@ def qapp():
 
 def test_signal_observatory_builds_all_product_pages(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(observatory, "Settings", lambda: Settings(tmp_path / "settings.json"))
-    monkeypatch.setattr(observatory, "discover_neighbours", lambda: [])
+    monkeypatch.setattr(observatory, "discover_neighbours", list)
     monkeypatch.setattr(observatory, "default_interface_name", lambda: None)
     monkeypatch.setattr(observatory, "_active_wifi_name", lambda: None)
 
