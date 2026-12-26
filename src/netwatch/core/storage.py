@@ -1,6 +1,7 @@
 """Local-first SQLite persistence for samples, events and preferences."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -46,8 +47,100 @@ class HistoryStore:
                 key TEXT PRIMARY KEY,
                 value_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS network_profiles (
+                network_id TEXT PRIMARY KEY,
+                network_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                last_seen TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS known_devices (
+                device_key TEXT PRIMARY KEY,
+                network_id TEXT NOT NULL REFERENCES network_profiles(network_id) ON DELETE CASCADE,
+                address TEXT NOT NULL,
+                hardware_address TEXT NOT NULL,
+                interface TEXT,
+                display_name TEXT,
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                last_state TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_known_devices_network
+                ON known_devices(network_id, last_seen DESC);
         """)
         self._db.commit()
+
+    def upsert_network_profile(self, network_name: str) -> str:
+        """Remember a Wi-Fi network locally and return its stable opaque ID."""
+        name = network_name.strip()
+        if not name or len(name) > 128:
+            raise ValueError("Network name must contain 1 to 128 characters.")
+        network_id = hashlib.sha256(name.casefold().encode("utf-8")).hexdigest()[:24]
+        now = datetime.now(UTC).isoformat()
+        with self._lock, self._db:
+            self._db.execute(
+                """INSERT INTO network_profiles(network_id,network_name,created_at,last_seen)
+                VALUES(?,?,?,?) ON CONFLICT(network_id) DO UPDATE SET
+                network_name=excluded.network_name,last_seen=excluded.last_seen""",
+                (network_id, name, now, now),
+            )
+        return network_id
+
+    def upsert_device(
+        self,
+        network_id: str,
+        address: str,
+        hardware_address: str,
+        state: str,
+        interface: str | None = None,
+    ) -> str:
+        """Remember a cache observation without claiming it proves the device is online."""
+        ip = address.strip()
+        mac = hardware_address.strip().lower()
+        if not ip or len(ip) > 64 or len(mac) > 64:
+            raise ValueError("Device address fields are invalid.")
+        if state not in {"Recently reachable", "Cached"}:
+            raise ValueError("Unsupported neighbour-cache state.")
+        device_key = mac if mac else f"{network_id}:{ip}"
+        now = datetime.now(UTC).isoformat()
+        with self._lock, self._db:
+            self._db.execute(
+                """INSERT INTO known_devices
+                (device_key,network_id,address,hardware_address,interface,first_seen,last_seen,last_state)
+                VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(device_key) DO UPDATE SET
+                network_id=excluded.network_id,address=excluded.address,
+                hardware_address=excluded.hardware_address,interface=excluded.interface,
+                last_seen=excluded.last_seen,last_state=excluded.last_state""",
+                (device_key, network_id, ip, mac, interface, now, now, state),
+            )
+        return device_key
+
+    def devices_for_network(self, network_id: str) -> list[dict[str, object]]:
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT device_key,address,hardware_address,interface,display_name,
+                first_seen,last_seen,last_state FROM known_devices
+                WHERE network_id=? ORDER BY COALESCE(display_name,address), address""",
+                (network_id,),
+            ).fetchall()
+        keys = (
+            "device_key", "address", "hardware_address", "interface",
+            "display_name", "first_seen", "last_seen", "last_state",
+        )
+        return [dict(zip(keys, row, strict=True)) for row in rows]
+
+    def rename_device(self, device_key: str, display_name: str | None) -> None:
+        """Set a user's local label; an empty label restores the generated name."""
+        name = display_name.strip() if display_name else None
+        if name is not None and len(name) > 64:
+            raise ValueError("Device names must be 64 characters or fewer.")
+        with self._lock, self._db:
+            cursor = self._db.execute(
+                "UPDATE known_devices SET display_name=? WHERE device_key=?",
+                (name or None, device_key),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError("Remembered device was not found.")
 
     def add_sample(self, result: ProbeResult) -> None:
         with self._lock, self._db:

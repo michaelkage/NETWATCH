@@ -9,7 +9,7 @@ Status: active plan. Milestones marked "Implemented (desktop slice)" are limited
 | 3 | Adaptive monitoring | Expose Battery Saver, Balanced and Live cadence with bounded concurrent probes. | Implemented (desktop baseline) |
 | 4 | Network awareness | Separate HTTPS internet evidence from ICMP diagnostics and OS interface state. | Implemented (desktop baseline) |
 | 5 | Device discovery | Read OS neighbour caches without active scans; label cache evidence honestly. | Implemented (desktop baseline) |
-| 6 | Network profiles | Persist independent histories and preferences for each recognised network. | Not started |
+| 6 | Network profiles | Persist independent histories and preferences for each recognised network. | Partially implemented (desktop Wi-Fi identity and device inventory) |
 | 7 | Event history | Store outages, recoveries and quality transitions as distinct local events. | Partially implemented |
 | 8 | Data accounting | Show interface totals/rates and add platform-specific Wi-Fi/mobile accounting adapters. | Partially implemented |
 | 9 | Speed testing | Add manual, cancellable download/upload testing with explicit data accounting. | Not started |

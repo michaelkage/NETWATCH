@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QListWidgetItem,
+    QInputDialog,
     QMainWindow,
     QPushButton,
     QScrollArea,
@@ -329,16 +331,26 @@ class ObservatoryWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         card, box = self._panel("Devices found in this computer's neighbour cache")
         note = self._label(
-            "Read-only discovery. This list can be incomplete; a cached device is not proof that it is online.",
+            "NETWATCH remembers devices separately for each Wi-Fi network. "
+            "A fresh neighbour-cache entry means recently seen, not guaranteed online. "
+            "Older entries remain visible as previously seen.",
             "muted",
         )
         box.addWidget(note)
+        self.device_summary = self._label("No network selected.", "body")
+        box.addWidget(self.device_summary)
         self.device_list = QListWidget()
         self.device_list.setMinimumHeight(260)
+        self.device_list.itemDoubleClicked.connect(lambda _item: self.rename_selected_device())
         box.addWidget(self.device_list)
-        refresh = QPushButton("Refresh device list")
+        actions = QHBoxLayout()
+        refresh = QPushButton("Refresh devices")
         refresh.clicked.connect(self.refresh_devices)
-        box.addWidget(refresh)
+        rename = QPushButton("Rename selected")
+        rename.clicked.connect(self.rename_selected_device)
+        actions.addWidget(refresh)
+        actions.addWidget(rename)
+        box.addLayout(actions)
         layout.addWidget(card)
         layout.addStretch()
         return page
@@ -355,8 +367,8 @@ class ObservatoryWindow(QMainWindow):
         box.addWidget(self.wifi_interface)
         box.addWidget(self.wifi_internet)
         box.addWidget(self._label(
-            "NETWATCH does not request router passwords or change router settings. "
-            "Saved per-network profiles and nearby SSID scanning are not yet available in this desktop build.",
+            "NETWATCH remembers the current Wi-Fi network locally and keeps its device history separate. "
+            "Discovery uses the operating system's neighbour cache only; no active LAN sweep or router login.",
             "muted",
         ))
         layout.addWidget(card)
@@ -617,15 +629,76 @@ class ObservatoryWindow(QMainWindow):
         if not hasattr(self, "device_list"):
             return
         self.device_list.clear()
-        devices = discover_neighbours()
-        if not devices:
-            self.device_list.addItem("No neighbour-cache entries are currently available.")
-            return
-        for device in devices:
-            interface = f" · {device.interface}" if device.interface else ""
-            self.device_list.addItem(
-                f"{device.address}    {device.hardware_address}    {device.state}{interface}"
+        observed = discover_neighbours()
+        network_name = _active_wifi_name()
+        network_id = self.store.upsert_network_profile(network_name) if network_name else None
+        observed_by_key: dict[str, object] = {}
+        if network_id:
+            for device in observed:
+                key = self.store.upsert_device(
+                    network_id,
+                    device.address,
+                    device.hardware_address,
+                    device.state,
+                    device.interface,
+                )
+                observed_by_key[key] = device
+            remembered = self.store.devices_for_network(network_id)
+            self.device_summary.setText(
+                f"{network_name} · {len(remembered)} remembered device(s) · "
+                f"{len(observed)} currently in the system cache"
             )
+            for saved in remembered:
+                key = str(saved["device_key"])
+                current = observed_by_key.get(key)
+                state = str(current.state) if current else "Not currently seen"
+                address = str(saved["address"])
+                label = str(saved["display_name"] or f"Device at {address}")
+                interface = saved["interface"] or "interface unknown"
+                item = QListWidgetItem(
+                    f"{label}    {address}    {state}    {interface}"
+                )
+                item.setData(Qt.ItemDataRole.UserRole, key)
+                item.setToolTip(
+                    f"Hardware address: {saved['hardware_address']}\n"
+                    f"First seen: {saved['first_seen']}\nLast seen: {saved['last_seen']}"
+                )
+                self.device_list.addItem(item)
+        else:
+            self.device_summary.setText(
+                "Wi-Fi name unavailable · showing temporary neighbour-cache results only. "
+                "Connect to Wi-Fi with an exposed network name to remember devices per network."
+            )
+            for device in observed:
+                interface = f" · {device.interface}" if device.interface else ""
+                self.device_list.addItem(
+                    f"{device.address}    {device.hardware_address}    {device.state}{interface}"
+                )
+        if not self.device_list.count():
+            self.device_list.addItem("No devices are currently present in this network's saved cache.")
+
+    def rename_selected_device(self) -> None:
+        item = self.device_list.currentItem() if hasattr(self, "device_list") else None
+        if item is None:
+            return
+        device_key = item.data(Qt.ItemDataRole.UserRole)
+        if not device_key:
+            self.device_summary.setText(
+                "This temporary cache entry cannot be renamed until NETWATCH can identify its Wi-Fi network."
+            )
+            return
+        current_name = item.text().split("    ", 1)[0]
+        name, accepted = QInputDialog.getText(
+            self, "Rename device", "Name this device:", text=current_name
+        )
+        if not accepted:
+            return
+        try:
+            self.store.rename_device(str(device_key), name)
+        except (KeyError, ValueError) as exc:
+            self.device_summary.setText(f"Could not rename device: {exc}")
+            return
+        self.refresh_devices()
 
     def refresh_history(self) -> None:
         if not hasattr(self, "history_list"):
