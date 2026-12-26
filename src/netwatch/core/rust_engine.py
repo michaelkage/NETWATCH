@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
@@ -98,7 +99,6 @@ class RustProcessEngine:
         with self._lock:
             self._ensure_open()
             target = self._targets[target_id]
-            from dataclasses import replace
             self._targets[target_id] = replace(target, enabled=bool(enabled))
             self._schedule_restart()
 
@@ -185,45 +185,52 @@ class RustProcessEngine:
         if process.stdout is None:
             return
         for line in process.stdout:
-            try:
-                payload = json.loads(line)
-                wire_target = str(payload["target"])
-                target = wire_targets.get(wire_target)
-                if target is None:
-                    logger.warning("Rust engine returned an unknown target: %s", wire_target)
-                    continue
-                protocol = str(payload["protocol"])
-                expected_protocol = {
-                    ProbeKind.ICMP: "icmp",
-                    ProbeKind.DNS: "dns",
-                    ProbeKind.TCP: "tcp",
-                    ProbeKind.HTTP: "https",
-                }[target.kind]
-                if protocol != expected_protocol:
-                    logger.warning("Rust engine protocol mismatch for %s", wire_target)
-                    continue
-                timestamp = datetime.fromtimestamp(int(payload["timestamp_ms"]) / 1000, UTC)
-                result = ProbeResult(
-                    target_id=target.target_id,
-                    target=target.address,
-                    kind=target.kind,
-                    timestamp=timestamp,
-                    success=bool(payload["success"]),
-                    latency_ms=(
-                        float(payload["latency_ms"])
-                        if payload.get("latency_ms") is not None else None
-                    ),
-                    error=str(payload["error"]) if payload.get("error") else None,
-                    details={"engine": "rust"},
-                )
-                self._callback(result)
-            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-                logger.exception("Could not decode a Rust monitoring result.")
+            self._read_results_from_line(line, wire_targets)
         exit_code = process.poll()
         with self._lock:
             still_current = process is self._process and not self._closed
         if still_current and exit_code not in (None, 0):
             logger.error("Rust monitoring process exited unexpectedly with code %s.", exit_code)
+
+    def _read_results_from_line(
+        self,
+        line: str,
+        wire_targets: dict[str, MonitorTarget],
+    ) -> None:
+        try:
+            payload = json.loads(line)
+            wire_target = str(payload["target"])
+            target = wire_targets.get(wire_target)
+            if target is None:
+                logger.warning("Rust engine returned an unknown target: %s", wire_target)
+                return
+            protocol = str(payload["protocol"])
+            expected_protocol = {
+                ProbeKind.ICMP: "icmp",
+                ProbeKind.DNS: "dns",
+                ProbeKind.TCP: "tcp",
+                ProbeKind.HTTP: "https",
+            }[target.kind]
+            if protocol != expected_protocol:
+                logger.warning("Rust engine protocol mismatch for %s", wire_target)
+                return
+            timestamp = datetime.fromtimestamp(int(payload["timestamp_ms"]) / 1000, UTC)
+            result = ProbeResult(
+                target_id=target.target_id,
+                target=target.address,
+                kind=target.kind,
+                timestamp=timestamp,
+                success=bool(payload["success"]),
+                latency_ms=(
+                    float(payload["latency_ms"])
+                    if payload.get("latency_ms") is not None else None
+                ),
+                error=str(payload["error"]) if payload.get("error") else None,
+                details={"engine": "rust"},
+            )
+            self._callback(result)
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            logger.exception("Could not decode a Rust monitoring result.")
 
     def close(self, wait: bool = True) -> None:
         with self._lock:
