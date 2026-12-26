@@ -361,6 +361,8 @@ jobs:
       - name: Build sideloadable debug APK
         working-directory: android
         run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify Rust JNI library is packaged
+        run: unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libnetwatch_android.so"
       - name: Stage Android and Termux release assets
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk NETWATCH-android-debug.apk
