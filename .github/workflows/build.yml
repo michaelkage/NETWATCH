@@ -337,6 +337,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
       - name: Install Android SDK platform
         shell: bash
         run: |
@@ -347,7 +352,12 @@ jobs:
             exit 1
           fi
           yes | "$sdkmanager_path" --licenses || true
-          "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0"
+          "$sdkmanager_path" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Build shared Rust engine for Android
+        shell: bash
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
+          cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --release -p netwatch-android-ffi
       - name: Build sideloadable debug APK
         working-directory: android
         run: gradle --no-daemon --stacktrace :app:assembleDebug

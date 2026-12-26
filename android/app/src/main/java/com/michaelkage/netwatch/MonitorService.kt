@@ -208,6 +208,9 @@ class MonitorService : Service() {
     }
 
     private fun runProbe(target: ProbeTarget): Double {
+        if (target.protocol != ProbeProtocol.DNS) {
+            RustProbeBridge.probe(target, CONNECT_TIMEOUT_MS)?.let { return it }
+        }
         val started = System.nanoTime()
         when (target.protocol) {
             ProbeProtocol.TCP -> Socket().use {

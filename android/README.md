@@ -23,9 +23,9 @@ GitHub Actions packages this as `NETWATCH-android-debug.apk` inside the `NETWATC
 - Adaptive background cadence: when the screen is off or Android Battery Saver is enabled, checks automatically slow to 120 seconds without changing the saved interval.
 - Passive connectivity awareness: Android's validated-network callback pauses all active probes when the OS reports no validated internet connection, records one offline transition per target, and resumes with an immediate probe when connectivity returns. No repeated internet-check request is sent while offline.
 - Coalesced history refreshes so a burst of target results does not queue redundant SQLite reads.
-- TCP connection timing using legacy `host[:port]` or explicit `tcp://host:port` syntax; host-only entries retain port 443.
-- DNS resolution checks using `dns://hostname` (system resolver; this is not a direct UDP DNS query or DNS-server latency measurement).
-- HTTPS health checks using `https://hostname/path` (TLS validation and response status; 2.5-second read timeout).
+- TCP connection timing uses the shared Rust probe engine through JNI when the native library is packaged, with Kotlin fallback. Legacy `host[:port]` and explicit `tcp://host:port` syntax are supported; host-only entries retain port 443.
+- DNS resolution checks using `dns://hostname` stay on Android’s system resolver, preserving per-network DNS behavior; this is not a direct UDP DNS-server latency measurement.
+- HTTPS health checks use the shared Rust engine through JNI when packaged, with Kotlin fallback and bounded timeouts.
 - Per-target online/offline state, elapsed probe time, and last probe timestamp.
 - Protocol-aware failure diagnostics for DNS lookup errors, TCP timeouts/refusals, HTTPS timeouts, TLS validation failures, and non-success HTTP status codes. Stable diagnostic codes are included in the stored history error and result broadcast.
 - Local SQLite probe journal that survives app/service restarts, with automatic retention capped at the newest 100,000 samples.
@@ -58,3 +58,8 @@ HTTPS targets reject user-info and fragments. Only HTTPS is supported; cleartext
 - CI builds a debug-signed APK intended for sideload testing, not a production Play Store release.
 
 For desktop and terminal editions, see the [main README](../README.md).
+
+
+### Shared Rust engine on Android
+
+The APK build compiles `netwatch-android-ffi` for Android arm64 and packages `libnetwatch_android.so`. The Kotlin foreground service calls this JNI adapter for TCP and HTTPS checks on its existing bounded worker pool. DNS remains on Android’s configured resolver; connectivity validation, battery policy, scheduling, notifications and SQLite remain native Kotlin. If the JNI library cannot be loaded in a source-only development build, the service falls back to its Kotlin TCP/HTTPS implementation.

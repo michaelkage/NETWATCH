@@ -152,6 +152,7 @@ class MainActivity : ComponentActivity() {
                     var input by remember { mutableStateOf("") }
                     var historyFilter by remember { mutableStateOf("ALL") }
                     var selectedSection by remember { mutableStateOf("Home") }
+                    var showAdvancedChecks by remember { mutableStateOf(false) }
                     val filteredHistory = historyRows.filter { historyFilter == "ALL" || it.host == historyFilter }
                     val latencyPoints = filteredHistory.filter { it.success && it.latency != null }.take(20).reversed()
                     Column(
@@ -197,12 +198,13 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).border(1.dp, Border, RoundedCornerShape(24.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (running) "LIVE MONITOR" else "STANDBY", color = Muted, fontSize = 11.sp)
                             Spacer(Modifier.height(12.dp))
-                            Surface(shape = CircleShape, color = if (running) Color(0xFF103B2D) else Color(0xFF1B2923)) {
+                            Surface(shape = CircleShape, color = if (running) Accent.copy(alpha = 0.14f) else Panel,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, if (running) Accent.copy(alpha = 0.55f) else Border)) {
                                 Column(Modifier.padding(horizontal = 35.dp, vertical = 25.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(if (!running) "STANDBY" else if (!networkValidated) "NO INTERNET" else if (results.values.any { it.success }) "ONLINE" else "CHECKING",
                                         color = if (running && networkValidated && results.values.any { it.success }) Accent else Warning, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                     Text("${results.values.count { it.success }} / ${targets.size}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                                    Text("TARGETS RESPONDING", color = Muted, fontSize = 9.sp)
+                                    Text("CHECKS RESPONDING", color = Muted, fontSize = 9.sp)
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -210,27 +212,6 @@ class MainActivity : ComponentActivity() {
                                 Icon(if (networkValidated) Icons.Rounded.CheckCircle else Icons.Rounded.CloudOff,
                                     contentDescription = null, tint = if (networkValidated) Accent else Warning, modifier = Modifier.size(14.dp))
                                 Text(status, color = if (running && !networkValidated) Warning else Muted, fontSize = 10.sp)
-                            }
-                        }
-
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text("TCP host[:port] • dns://host • https://URL") }, singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                            Button(onClick = {
-                                val host = input.trim()
-                                when {
-                                    ProbeTarget.parse(host) == null -> status = "USE HOST[:PORT], dns://HOST OR https://URL"
-                                    targets.any { it.equals(host, true) } -> status = "TARGET ALREADY EXISTS"
-                                    else -> {
-                                        targets = targets + ProbeTarget.parse(host)!!.display
-                                        saveTargets()
-                                        if (running) updateServiceTargets()
-                                        input = ""
-                                    }
-                                }
-                            }, colors = ButtonDefaults.buttonColors(containerColor = Accent), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Background, modifier = Modifier.size(17.dp))
-                                Text("ADD", color = Background, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -248,7 +229,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Metric("PROBES", targets.mapNotNull { ProbeTarget.parse(it)?.protocol }.distinct().joinToString(" / ").ifEmpty { "NONE" })
+                            Metric("CHECKS", targets.mapNotNull { ProbeTarget.parse(it)?.protocol }.distinct().joinToString(" / ").ifEmpty { "NONE" })
                             Metric("CHECK RATE", "${intervalSeconds}s")
                             Metric("POWER MODE", when { intervalSeconds >= 60 -> "ECO"; intervalSeconds >= 30 -> "BALANCED"; else -> "FAST" })
                         }
@@ -334,6 +315,33 @@ class MainActivity : ComponentActivity() {
                             }
                             Text("Alerts fire on threshold transitions, not on every probe round.", color = Muted, fontSize = 9.sp)
                         }
+                        OutlinedButton(onClick = { showAdvancedChecks = !showAdvancedChecks }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (showAdvancedChecks) "Hide advanced checks" else "Advanced checks and servers")
+                        }
+                        Text("Optional controls. NETWATCH works with its built-in checks without changing anything here.", color = Muted, fontSize = 10.sp)
+                        if (showAdvancedChecks) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text("TCP host[:port] • dns://host • https://URL") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                            Button(onClick = {
+                                val host = input.trim()
+                                when {
+                                    ProbeTarget.parse(host) == null -> status = "USE HOST[:PORT], dns://HOST OR https://URL"
+                                    targets.any { it.equals(host, true) } -> status = "TARGET ALREADY EXISTS"
+                                    else -> {
+                                        targets = targets + ProbeTarget.parse(host)!!.display
+                                        saveTargets()
+                                        if (running) updateServiceTargets()
+                                        input = ""
+                                    }
+                                }
+                            }, colors = ButtonDefaults.buttonColors(containerColor = Accent), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Background, modifier = Modifier.size(17.dp))
+                                Text("ADD", color = Background, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("MONITORED TARGETS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Text("${targets.size} CONFIGURED", color = Muted, fontSize = 9.sp)
@@ -375,13 +383,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        }
 
                         }
                         if (selectedSection == "History") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Icon(Icons.Rounded.History, contentDescription = null, tint = Accent, modifier = Modifier.size(17.dp))
-                                Text("RECENT PROBES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("RECENT CHECKS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = { exportDocument.launch("netwatch-history-${System.currentTimeMillis()}.csv") },

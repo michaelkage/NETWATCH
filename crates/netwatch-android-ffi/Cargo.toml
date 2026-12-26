@@ -1,0 +1,16 @@
+[package]
+name = "netwatch-android-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "netwatch_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+netwatch-core = { path = "../netwatch-core" }
+tokio.workspace = true
+tokio-util.workspace = true
