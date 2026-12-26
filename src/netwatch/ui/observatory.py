@@ -186,6 +186,8 @@ class ObservatoryWindow(QMainWindow):
         self.previous_counter_time = time.monotonic()
         self.last_network_refresh = 0.0
         self.active_interface: str | None = None
+        self.current_network_id: str | None = None
+        self.active_network_initialized = False
         self.download_rate = 0.0
         self.upload_rate = 0.0
         self._build()
@@ -635,6 +637,9 @@ class ObservatoryWindow(QMainWindow):
         observed = discover_neighbours()
         network_name = _active_wifi_name()
         network_id = self.store.upsert_network_profile(network_name) if network_name else None
+        self.current_network_id = network_id
+        self.active_network_initialized = True
+        self.store.set_active_network(network_id)
         observed_by_key: dict[str, object] = {}
         if network_id:
             for device in observed:
@@ -708,7 +713,11 @@ class ObservatoryWindow(QMainWindow):
             return
         self.history_list.clear()
         try:
-            events = self.store.events(limit=100)
+            active_network = self.store.get_setting("active_network_id")
+            events = self.store.events(
+                limit=100,
+                network_id=active_network if isinstance(active_network, str) else None,
+            )
         except (OSError, ValueError):
             events = []
         if not events:
@@ -730,8 +739,19 @@ class ObservatoryWindow(QMainWindow):
             if now - self.last_network_refresh >= 30.0:
                 self.active_interface = default_interface_name()
                 self.last_network_refresh = now
+                network_name = _active_wifi_name()
+                network_id = self.store.upsert_network_profile(network_name) if network_name else None
+                if network_id != self.current_network_id or not self.active_network_initialized:
+                    self.current_network_id = network_id
+                    self.active_network_initialized = True
+                    self.store.set_active_network(network_id)
+                    if (
+                        hasattr(self, "pages")
+                        and self.pages.currentIndex() == self.page_index.get("Devices")
+                    ):
+                        self.refresh_devices()
                 if hasattr(self, "wifi_name"):
-                    self.wifi_name.setText(_active_wifi_name() or "Wi-Fi name unavailable")
+                    self.wifi_name.setText(network_name or "Wi-Fi name unavailable")
             interface = self.active_interface
             if interface:
                 current = interface_counters(interface)

@@ -10,7 +10,7 @@ The desktop launcher opens the Signal Observatory interface with Home, Devices, 
 - HTTPS availability and ICMP response are shown separately. An ICMP failure alone is never treated as proof that the internet is offline.
 - Monitoring defaults to the Balanced profile (15-second checks); Battery Saver uses 60 seconds and Live uses 5 seconds. Two independent targets are checked with bounded concurrency.
 - Devices are discovered from the operating system's neighbour cache only. NETWATCH now remembers observed devices and user-assigned names in a separate local inventory per Wi-Fi SSID. Discovery is passive; it does not scan every address or log into the router. A fresh cache entry means recently seen, not guaranteed online. Identically named SSIDs are currently treated as the same profile.
-- History shows locally stored state-change events.
+- History shows locally stored state-change events and measurements scoped to the current Wi-Fi SSID when its name is available. Profiles currently use SSID only, so identical SSID names are combined.
 - Data usage shows system network counters since boot and current interface throughput. These figures are not monthly totals and are not separated into Wi-Fi/mobile on every platform.
 - The speed-test screen is intentionally unavailable until a cancellable, data-aware speed-test backend exists.
 - Settings are stored locally. System theme is the default.
@@ -110,7 +110,7 @@ pytest
 - ICMP reachability is displayed as a separate diagnostic. Some networks block ICMP.
 - Interface byte counters report traffic since system start. They are not an internet speed test.
 - Device discovery reads the operating system's neighbour cache. It can miss quiet devices and does not identify every device name.
-- Nearby Wi-Fi scanning, router-backed device inventory, separate histories for identically named SSIDs, mobile-data separation, remote monitoring, cloud sync and a real speed test are not implemented in this desktop slice.
+- Nearby Wi-Fi scanning, router-backed device inventory, router-backed automatic device names, separate histories for identically named SSIDs, mobile-data separation, remote monitoring, cloud sync and a real speed test are not implemented in this desktop slice.
 - Android retains its existing native foreground service and battery-aware scheduling. Its Compose interface now has Home, Devices, History and Settings sections with the Signal Observatory visual system; router device discovery is explicitly unavailable until a supported source exists.
 
 ## Architecture

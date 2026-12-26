@@ -30,7 +30,8 @@ class HistoryStore:
                 success INTEGER NOT NULL,
                 latency_ms REAL,
                 error TEXT,
-                details_json TEXT NOT NULL DEFAULT '{}'
+                details_json TEXT NOT NULL DEFAULT '{}',
+                network_id TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_samples_target_time
                 ON samples(target_id, timestamp);
@@ -40,7 +41,8 @@ class HistoryStore:
                 severity TEXT NOT NULL,
                 category TEXT NOT NULL,
                 message TEXT NOT NULL,
-                target_id TEXT
+                target_id TEXT,
+                network_id TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_events_time ON events(timestamp);
             CREATE TABLE IF NOT EXISTS settings (
@@ -67,6 +69,18 @@ class HistoryStore:
             CREATE INDEX IF NOT EXISTS idx_known_devices_network
                 ON known_devices(network_id, last_seen DESC);
         """)
+        for table in ("samples", "events"):
+            columns = {
+                str(row[1]) for row in self._db.execute(f"PRAGMA table_info({table})")
+            }
+            if "network_id" not in columns:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN network_id TEXT")
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_samples_network_time ON samples(network_id, timestamp)"
+        )
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_events_network_time ON events(network_id, timestamp)"
+        )
         self._db.commit()
 
     def upsert_network_profile(self, network_name: str) -> str:
@@ -84,6 +98,29 @@ class HistoryStore:
                 (network_id, name, now, now),
             )
         return network_id
+
+    def set_active_network(self, network_id: str | None) -> None:
+        """Select the local network profile used for new samples and events."""
+        with self._lock:
+            if network_id is not None:
+                row = self._db.execute(
+                    "SELECT 1 FROM network_profiles WHERE network_id=?", (network_id,)
+                ).fetchone()
+                if row is None:
+                    raise KeyError("Network profile was not found.")
+            with self._db:
+                self._db.execute(
+                    "INSERT INTO settings(key,value_json) VALUES('active_network_id',?) "
+                    "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json",
+                    (json.dumps(network_id),),
+                )
+
+    def _active_network_id_unlocked(self) -> str | None:
+        row = self._db.execute(
+            "SELECT value_json FROM settings WHERE key='active_network_id'"
+        ).fetchone()
+        value = json.loads(row[0]) if row else None
+        return value if isinstance(value, str) else None
 
     def upsert_device(
         self,
@@ -150,15 +187,19 @@ class HistoryStore:
                 VALUES (?,?,?,?,?,?,?,?)""",
                 (result.target_id, result.target, result.kind.value, result.timestamp.isoformat(),
                  int(result.success), result.latency_ms, result.error,
-                 json.dumps(result.details, separators=(",", ":"))),
+                 json.dumps(result.details, separators=(",", ":")), self._active_network_id_unlocked()),
             )
 
     def add_event(self, severity: str, category: str, message: str,
                   target_id: str | None = None) -> None:
         with self._lock, self._db:
             self._db.execute(
-                "INSERT INTO events(timestamp,severity,category,message,target_id) VALUES(?,?,?,?,?)",
-                (datetime.now(UTC).isoformat(), severity, category, message, target_id),
+                "INSERT INTO events(timestamp,severity,category,message,target_id,network_id) "
+                "VALUES(?,?,?,?,?,?)",
+                (
+                    datetime.now(UTC).isoformat(), severity, category, message, target_id,
+                    self._active_network_id_unlocked(),
+                ),
             )
 
     def set_setting(self, key: str, value: object) -> None:
@@ -174,31 +215,57 @@ class HistoryStore:
             row = self._db.execute("SELECT value_json FROM settings WHERE key=?", (key,)).fetchone()
         return json.loads(row[0]) if row else default
 
-    def history(self, target_id: str, limit: int = 1000) -> list[dict[str, object]]:
+    def history(
+        self,
+        target_id: str,
+        limit: int = 1000,
+        network_id: str | None = None,
+    ) -> list[dict[str, object]]:
         if not 1 <= limit <= 100_000:
             raise ValueError("History limit must be between 1 and 100000.")
         with self._lock:
-            rows = self._db.execute(
-                """SELECT target,kind,timestamp,success,latency_ms,error,details_json
-                FROM samples WHERE target_id=? ORDER BY timestamp DESC LIMIT ?""",
-                (target_id, limit),
-            ).fetchall()
+            if network_id is None:
+                rows = self._db.execute(
+                    """SELECT target,kind,timestamp,success,latency_ms,error,details_json,network_id
+                    FROM samples WHERE target_id=? ORDER BY timestamp DESC LIMIT ?""",
+                    (target_id, limit),
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    """SELECT target,kind,timestamp,success,latency_ms,error,details_json,network_id
+                    FROM samples WHERE target_id=? AND network_id=?
+                    ORDER BY timestamp DESC LIMIT ?""",
+                    (target_id, network_id, limit),
+                ).fetchall()
         return [
             {"target": r[0], "kind": r[1], "timestamp": r[2], "success": bool(r[3]),
-             "latency_ms": r[4], "error": r[5], "details": json.loads(r[6])}
+             "latency_ms": r[4], "error": r[5], "details": json.loads(r[6]), "network_id": r[7]}
             for r in reversed(rows)
         ]
 
-    def events(self, limit: int = 500) -> list[dict[str, object]]:
+    def events(
+        self,
+        limit: int = 500,
+        network_id: str | None = None,
+    ) -> list[dict[str, object]]:
         if not 1 <= limit <= 100_000:
             raise ValueError("Event limit must be between 1 and 100000.")
         with self._lock:
-            rows = self._db.execute(
-                "SELECT timestamp,severity,category,message,target_id FROM events "
-                "ORDER BY timestamp DESC LIMIT ?", (limit,)
-            ).fetchall()
-        return [{"timestamp": r[0], "severity": r[1], "category": r[2],
-                 "message": r[3], "target_id": r[4]} for r in rows]
+            if network_id is None:
+                rows = self._db.execute(
+                    "SELECT timestamp,severity,category,message,target_id,network_id FROM events "
+                    "ORDER BY timestamp DESC LIMIT ?", (limit,)
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT timestamp,severity,category,message,target_id,network_id FROM events "
+                    "WHERE network_id=? ORDER BY timestamp DESC LIMIT ?", (network_id, limit)
+                ).fetchall()
+        return [
+            {"timestamp": r[0], "severity": r[1], "category": r[2],
+             "message": r[3], "target_id": r[4], "network_id": r[5]}
+            for r in rows
+        ]
 
     def prune(self, retention_days: int = 30) -> int:
         if retention_days < 1:

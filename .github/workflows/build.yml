@@ -82,6 +82,15 @@ jobs:
           fi
           echo "NETWATCH_VERSION=$version" >> "$GITHUB_ENV"
       - run: python -m pip install -e ".[dev]"
+      - name: Verify the desktop-to-Rust process bridge
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export NETWATCH_RUST_ENGINE="target/release/netwatch-rs.exe"
+          else
+            export NETWATCH_RUST_ENGINE="target/release/netwatch-rs"
+          fi
+          python -m pytest tests/test_rust_engine_integration.py -q
       - name: Package desktop app with the Rust monitoring engine
         shell: bash
         run: |

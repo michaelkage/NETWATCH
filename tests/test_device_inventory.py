@@ -1,3 +1,6 @@
+from datetime import UTC, datetime
+
+from netwatch.core.engine import ProbeKind, ProbeResult
 from netwatch.core.storage import HistoryStore
 
 
@@ -72,4 +75,33 @@ def test_network_profile_names_are_case_sensitive(tmp_path):
     upper = store.upsert_network_profile("Home")
     lower = store.upsert_network_profile("home")
     assert upper != lower
+    store.close()
+
+
+
+def test_samples_and_events_are_scoped_to_the_active_network(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3")
+    home = store.upsert_network_profile("Home")
+    office = store.upsert_network_profile("Office")
+    sample = ProbeResult(
+        "target-1",
+        "https://example.com",
+        ProbeKind.HTTP,
+        datetime.now(UTC),
+        True,
+        12.5,
+    )
+
+    store.set_active_network(home)
+    store.add_sample(sample)
+    store.add_event("info", "internet_check", "Home restored")
+
+    store.set_active_network(office)
+    store.add_sample(sample)
+    store.add_event("warning", "internet_check", "Office check failed")
+
+    assert len(store.history("target-1", network_id=home)) == 1
+    assert len(store.history("target-1", network_id=office)) == 1
+    assert [event["message"] for event in store.events(network_id=home)] == ["Home restored"]
+    assert [event["message"] for event in store.events(network_id=office)] == ["Office check failed"]
     store.close()
