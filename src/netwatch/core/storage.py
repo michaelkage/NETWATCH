@@ -74,7 +74,7 @@ class HistoryStore:
         name = network_name.strip()
         if not name or len(name) > 128:
             raise ValueError("Network name must contain 1 to 128 characters.")
-        network_id = hashlib.sha256(name.casefold().encode("utf-8")).hexdigest()[:24]
+        network_id = hashlib.sha256(name.encode("utf-8")).hexdigest()[:24]
         now = datetime.now(UTC).isoformat()
         with self._lock, self._db:
             self._db.execute(

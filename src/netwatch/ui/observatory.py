@@ -23,9 +23,10 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QInputDialog,
+    QLabel,
     QListWidget,
     QListWidgetItem,
-    QInputDialog,
     QMainWindow,
     QPushButton,
     QScrollArea,
@@ -35,11 +36,11 @@ from PySide6.QtWidgets import (
 )
 
 from netwatch.core.config import Settings
-from netwatch.core.engine import MonitoringEngine, MonitorTarget, ProbeKind, ProbeResult
+from netwatch.core.engine import MonitorTarget, ProbeKind, ProbeResult
 from netwatch.core.health import ConnectionMetrics, HealthBand, score_connection
 from netwatch.core.statistics import TargetStatistics
-from netwatch.core.storage import HistoryStore
 from netwatch.core.rust_engine import create_monitoring_engine
+from netwatch.core.storage import HistoryStore
 from netwatch.network.discovery import discover_neighbours
 from netwatch.network.interfaces import default_interface_name, interface_counters
 
@@ -336,7 +337,8 @@ class ObservatoryWindow(QMainWindow):
         note = self._label(
             "NETWATCH remembers devices separately for each Wi-Fi network. "
             "A fresh neighbour-cache entry means recently seen, not guaranteed online. "
-            "Older entries remain visible as previously seen.",
+            "Older entries remain visible as previously seen. Saved profiles currently use the Wi-Fi name; "
+            "separate networks with identical names are not yet distinguished.",
             "muted",
         )
         box.addWidget(note)
