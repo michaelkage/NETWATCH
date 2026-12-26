@@ -62,7 +62,11 @@ def _quality(value: float | None, *, good: float, bad: float) -> float | None:
 
 
 def score_connection(metrics: ConnectionMetrics) -> HealthScore:
-    """Score measured connection quality; return Unknown without enough evidence."""
+    """Score measured connection quality; return Unknown without enough evidence.
+
+    Packet loss must come from an independent packet-delivery measurement. Do not
+    pass the same HTTPS success ratio as both availability and packet loss.
+    """
     if metrics.sample_count < 3:
         return HealthScore(None, HealthBand.UNKNOWN, 0.0, {},
                            "Collect at least three valid checks before scoring this connection.")
