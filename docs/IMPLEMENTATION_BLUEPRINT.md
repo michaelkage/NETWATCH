@@ -15,15 +15,15 @@ Status: active plan. Milestones marked "Implemented (desktop slice)" are limited
 | 9 | Speed testing | Add manual, cancellable download/upload testing with explicit data accounting. | Not started |
 | 10 | Desktop navigation | Replace the technical single-dashboard flow with seven clear product destinations. | Implemented (first pass) |
 | 11 | Visual identity | Apply Signal Observatory visual system and system/light/dark theme support. | Implemented (first pass) |
-| 12 | Android experience | Align Compose screens and settings while preserving foreground-service battery policy. | Not started |
-| 13 | Cross-platform integration | Connect Rust probes to native platform adapters behind stable domain contracts. | Not started |
+| 12 | Android experience | Align Compose screens and settings while preserving foreground-service battery policy. | In progress (navigation and visual refresh in this slice) |
+| 13 | Cross-platform integration | Connect Rust probes to native platform adapters behind stable domain contracts. | Partially implemented (desktop process bridge; Android remains native Kotlin) |
 | 14 | Documentation and packaging | Keep README, platform limitations and CI build workflows accurate. | Partially implemented |
 
 ## Architecture
 
 ### Desktop (current)
 - PySide6 owns presentation and UI-thread state.
-- The Python monitoring scheduler remains the active desktop probe engine.
+- Packaged desktop builds run the shared Rust probe engine through a cancellable JSON Lines process bridge. Source checkouts without the native binary use the Python compatibility engine.
 - HTTPS checks are the primary internet-availability evidence.
 - ICMP remains a separate diagnostic.
 - SQLite stores local probe samples and events.

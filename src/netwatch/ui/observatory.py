@@ -39,6 +39,7 @@ from netwatch.core.engine import MonitoringEngine, MonitorTarget, ProbeKind, Pro
 from netwatch.core.health import ConnectionMetrics, HealthBand, score_connection
 from netwatch.core.statistics import TargetStatistics
 from netwatch.core.storage import HistoryStore
+from netwatch.core.rust_engine import create_monitoring_engine
 from netwatch.network.discovery import discover_neighbours
 from netwatch.network.interfaces import default_interface_name, interface_counters
 
@@ -175,7 +176,9 @@ class ObservatoryWindow(QMainWindow):
         self.targets: dict[str, MonitorTarget] = {}
         self.bridge = ResultBridge()
         self.bridge.result_ready.connect(self._handle_result)
-        self.engine = MonitoringEngine(self.bridge.result_ready.emit, max_workers=2)
+        self.engine, self.engine_name = create_monitoring_engine(
+            self.bridge.result_ready.emit, max_workers=2
+        )
         self.running = False
         self.latest_health = None
         self.latest_http_result: ProbeResult | None = None
@@ -254,7 +257,7 @@ class ObservatoryWindow(QMainWindow):
         self.page_title.setObjectName("pageTitle")
         header.addWidget(self.page_title)
         header.addStretch()
-        self.connection_label = self._label("Monitoring is off", "muted")
+        self.connection_label = self._label(f"Monitoring is off · {self.engine_name}", "muted")
         header.addWidget(self.connection_label)
         main_layout.addLayout(header)
         self.pages = QStackedWidget()
