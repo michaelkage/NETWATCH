@@ -62,4 +62,4 @@ For desktop and terminal editions, see the [main README](../README.md).
 
 ### Shared Rust engine on Android
 
-The APK build compiles `netwatch-android-ffi` for Android arm64 and packages `libnetwatch_android.so`. The Kotlin foreground service calls this JNI adapter for TCP and HTTPS checks on its existing bounded worker pool. DNS remains on Android’s configured resolver; connectivity validation, battery policy, scheduling, notifications and SQLite remain native Kotlin. If the JNI library cannot be loaded in a source-only development build, the service falls back to its Kotlin TCP/HTTPS implementation.
+The APK build compiles `netwatch-android-ffi` for Android arm64 and packages `libnetwatch_android.so`. The Kotlin foreground service calls this JNI adapter for TCP and HTTPS checks on its existing bounded worker pool. DNS remains on Android’s configured resolver; connectivity validation, battery policy, scheduling, notifications and SQLite remain native Kotlin. If the JNI library cannot be loaded (including on unsupported ABIs or in a source-only development build), the service falls back to its Kotlin TCP/HTTPS implementation.
