@@ -15,11 +15,21 @@ from dataclasses import replace
 
 import psutil
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPalette
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QListWidget, QMainWindow, QPushButton, QScrollArea,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QApplication,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMainWindow,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from netwatch.core.config import Settings
@@ -29,6 +39,7 @@ from netwatch.core.statistics import TargetStatistics
 from netwatch.core.storage import HistoryStore
 from netwatch.network.discovery import discover_neighbours
 from netwatch.network.interfaces import default_interface_name, interface_counters
+
 
 
 DARK = {
