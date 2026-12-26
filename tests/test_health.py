@@ -1,5 +1,7 @@
 from netwatch.core.health import (
-    ConnectionMetrics, HealthBand, score_connection,
+    ConnectionMetrics,
+    HealthBand,
+    score_connection,
 )
 
 
