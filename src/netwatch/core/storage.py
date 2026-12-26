@@ -183,11 +183,12 @@ class HistoryStore:
         with self._lock, self._db:
             self._db.execute(
                 """INSERT INTO samples
-                (target_id,target,kind,timestamp,success,latency_ms,error,details_json)
-                VALUES (?,?,?,?,?,?,?,?)""",
+                (target_id,target,kind,timestamp,success,latency_ms,error,details_json,network_id)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
                 (result.target_id, result.target, result.kind.value, result.timestamp.isoformat(),
                  int(result.success), result.latency_ms, result.error,
-                 json.dumps(result.details, separators=(",", ":")), self._active_network_id_unlocked()),
+                 json.dumps(result.details, separators=(",", ":")),
+                 self._active_network_id_unlocked()),
             )
 
     def add_event(self, severity: str, category: str, message: str,

@@ -768,7 +768,7 @@ class ObservatoryWindow(QMainWindow):
                     )
                 if hasattr(self, "wifi_interface"):
                     self.wifi_interface.setText(f"Active interface: {interface}")
-        except (OSError, psutil.Error):
+        except (OSError, psutil.Error, sqlite3.Error, ValueError):
             if hasattr(self, "data_rate"):
                 self.data_rate.setText("Operating-system network counters are unavailable.")
 
