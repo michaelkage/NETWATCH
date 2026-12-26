@@ -118,38 +118,65 @@ class HealthOrb(QWidget):
         painter.drawText(self.rect().adjusted(0, 54, 0, 0), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "CONNECTION HEALTH")
 
 
-def _active_wifi_name() -> str | None:
+def _active_wifi_info() -> tuple[str | None, str | None]:
+    """Return the active Wi-Fi SSID and BSSID when the operating system exposes them."""
     system = platform.system()
     commands = {
         "Windows": ["netsh", "wlan", "show", "interfaces"],
-        "Darwin": ["networksetup", "-getairportnetwork", "en0"],
-        "Linux": ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi"],
+        "Darwin": ["/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport", "-I"],
+        "Linux": ["nmcli", "--mode", "tabular", "--fields", "IN-USE,SSID,BSSID", "device", "wifi"],
     }
     command = commands.get(system)
     if not command:
-        return None
+        return None, None
     try:
-        output = subprocess.run(command, capture_output=True, text=True, timeout=2.0, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=2.0, check=False)
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    if output.returncode != 0:
-        return None
-    if system == "Windows":
-        for line in output.stdout.splitlines():
-            if line.strip().lower().startswith("ssid") and ":" in line:
-                name = line.split(":", 1)[1].strip()
+        result = None
+    name: str | None = None
+    bssid: str | None = None
+    if result is not None and result.returncode == 0:
+        if system == "Windows":
+            for line in result.stdout.splitlines():
+                key, separator, value = line.strip().partition(":")
+                if not separator:
+                    continue
+                if key.lower() == "ssid":
+                    name = value.strip() or name
+                elif key.lower().startswith("bssid"):
+                    match = _MAC.search(value)
+                    bssid = match.group(0).upper() if match else bssid
+        elif system == "Darwin":
+            for line in result.stdout.splitlines():
+                key, separator, value = line.partition(":")
+                if not separator:
+                    continue
+                if key.strip().lower() == "ssid":
+                    name = value.strip() or name
+                elif key.strip().lower() == "bssid":
+                    match = _MAC.search(value)
+                    bssid = match.group(0).upper() if match else bssid
+        else:
+            for line in result.stdout.splitlines():
+                match = _MAC.search(line)
+                if not match or not (line.lstrip().startswith("*") or line.lstrip().startswith("yes")):
+                    continue
+                prefix = line[:match.start()].strip().lstrip("*").strip()
+                name = prefix.split(None, 1)[-1].strip() if prefix else None
+                bssid = match.group(0).upper()
                 if name:
-                    return name
-    elif system == "Darwin":
-        prefix = "Current Wi-Fi Network:"
-        for line in output.stdout.splitlines():
-            if line.startswith(prefix):
-                return line[len(prefix):].strip() or None
-    else:
-        for line in output.stdout.splitlines():
-            if line.startswith("yes:"):
-                return line[4:].strip() or None
-    return None
+                    break
+    if system == "Darwin" and not name:
+        try:
+            fallback = subprocess.run(["networksetup", "-getairportnetwork", "en0"], capture_output=True, text=True, timeout=2.0, check=False)
+            prefix = "Current Wi-Fi Network:"
+            for line in fallback.stdout.splitlines():
+                if line.startswith(prefix):
+                    name = line[len(prefix):].strip() or None
+                    break
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return name, bssid
 
 
 def _format_bytes(value: int) -> str:
@@ -635,8 +662,8 @@ class ObservatoryWindow(QMainWindow):
             return
         self.device_list.clear()
         observed = discover_neighbours()
-        network_name = _active_wifi_name()
-        network_id = self.store.upsert_network_profile(network_name) if network_name else None
+        network_name, network_bssid = _active_wifi_info()
+        network_id = self.store.upsert_network_profile(network_name, network_bssid) if network_name else None
         self.current_network_id = network_id
         self.active_network_initialized = True
         self.store.set_active_network(network_id)
@@ -739,8 +766,8 @@ class ObservatoryWindow(QMainWindow):
             if now - self.last_network_refresh >= 30.0:
                 self.active_interface = default_interface_name()
                 self.last_network_refresh = now
-                network_name = _active_wifi_name()
-                network_id = self.store.upsert_network_profile(network_name) if network_name else None
+                network_name, network_bssid = _active_wifi_info()
+                network_id = self.store.upsert_network_profile(network_name, network_bssid) if network_name else None
                 if network_id != self.current_network_id or not self.active_network_initialized:
                     self.current_network_id = network_id
                     self.active_network_initialized = True
@@ -767,7 +794,7 @@ class ObservatoryWindow(QMainWindow):
                         f"↑ {_format_bytes(int(self.upload_rate))}/s · {interface}"
                     )
                 if hasattr(self, "wifi_interface"):
-                    self.wifi_interface.setText(f"Active interface: {interface}")
+                    self.wifi_interface.setText(f"Active interface: {interface} · Access point: {network_bssid or \"not identified\"}")
         except (OSError, psutil.Error, sqlite3.Error, ValueError):
             if hasattr(self, "data_rate"):
                 self.data_rate.setText("Operating-system network counters are unavailable.")

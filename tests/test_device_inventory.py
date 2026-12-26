@@ -106,3 +106,22 @@ def test_samples_and_events_are_scoped_to_the_active_network(tmp_path):
     assert [event["message"] for event in store.events(network_id=home)] == ["Home restored"]
     assert [event["message"] for event in store.events(network_id=office)] == ["Office check failed"]
     store.close()
+
+
+def test_same_ssid_on_different_access_points_gets_separate_profiles(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3")
+    first = store.upsert_network_profile("Campus Wi-Fi", "AA:BB:CC:DD:EE:01")
+    second = store.upsert_network_profile("Campus Wi-Fi", "AA:BB:CC:DD:EE:02")
+    assert first != second
+    store.upsert_device(first, "192.168.1.10", "00:11:22:33:44:55", "Cached")
+    assert len(store.devices_for_network(first)) == 1
+    assert store.devices_for_network(second) == []
+    store.close()
+
+def test_first_bssid_reuses_existing_ssid_only_profile(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3")
+    legacy = store.upsert_network_profile("Home Wi-Fi")
+    identified = store.upsert_network_profile("Home Wi-Fi", "AA:BB:CC:DD:EE:FF")
+    assert identified == legacy
+    assert store.upsert_network_profile("Home Wi-Fi", "AA:BB:CC:DD:EE:FF") == legacy
+    store.close()

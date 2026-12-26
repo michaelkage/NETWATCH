@@ -52,6 +52,7 @@ class HistoryStore:
             CREATE TABLE IF NOT EXISTS network_profiles (
                 network_id TEXT PRIMARY KEY,
                 network_name TEXT NOT NULL,
+                network_identity TEXT,
                 created_at TEXT NOT NULL,
                 last_seen TEXT NOT NULL
             );
@@ -69,6 +70,9 @@ class HistoryStore:
             CREATE INDEX IF NOT EXISTS idx_known_devices_network
                 ON known_devices(network_id, last_seen DESC);
         """)
+        profile_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(network_profiles)")}
+        if "network_identity" not in profile_columns:
+            self._db.execute("ALTER TABLE network_profiles ADD COLUMN network_identity TEXT")
         for table in ("samples", "events"):
             columns = {
                 str(row[1]) for row in self._db.execute(f"PRAGMA table_info({table})")
@@ -83,19 +87,42 @@ class HistoryStore:
         )
         self._db.commit()
 
-    def upsert_network_profile(self, network_name: str) -> str:
-        """Remember a Wi-Fi network locally and return its stable opaque ID."""
+    def upsert_network_profile(self, network_name: str, network_identity: str | None = None) -> str:
+        """Remember a Wi-Fi network, separating identical SSIDs by access-point BSSID."""
         name = network_name.strip()
         if not name or len(name) > 128:
             raise ValueError("Network name must contain 1 to 128 characters.")
-        network_id = hashlib.sha256(name.encode("utf-8")).hexdigest()[:24]
+        identity = network_identity.strip().lower() if network_identity else None
+        if identity is not None and len(identity) > 128:
+            raise ValueError("Network identity must be 128 characters or fewer.")
+        legacy_id = hashlib.sha256(name.encode("utf-8")).hexdigest()[:24]
         now = datetime.now(UTC).isoformat()
         with self._lock, self._db:
+            network_id = legacy_id
+            if identity:
+                row = self._db.execute(
+                    "SELECT network_id FROM network_profiles WHERE network_name=? AND network_identity=?",
+                    (name, identity),
+                ).fetchone()
+                if row:
+                    network_id = str(row[0])
+                else:
+                    legacy = self._db.execute(
+                        "SELECT network_id FROM network_profiles WHERE network_id=? AND network_name=? AND network_identity IS NULL",
+                        (legacy_id, name),
+                    ).fetchone()
+                    if legacy:
+                        network_id = str(legacy[0])
+                    else:
+                        network_id = hashlib.sha256((name.casefold() + "|bssid:" + identity).encode("utf-8")).hexdigest()[:24]
             self._db.execute(
-                """INSERT INTO network_profiles(network_id,network_name,created_at,last_seen)
-                VALUES(?,?,?,?) ON CONFLICT(network_id) DO UPDATE SET
-                network_name=excluded.network_name,last_seen=excluded.last_seen""",
-                (network_id, name, now, now),
+                """INSERT INTO network_profiles
+                (network_id,network_name,network_identity,created_at,last_seen)
+                VALUES(?,?,?,?,?) ON CONFLICT(network_id) DO UPDATE SET
+                network_name=excluded.network_name,
+                network_identity=COALESCE(excluded.network_identity,network_profiles.network_identity),
+                last_seen=excluded.last_seen""",
+                (network_id, name, identity, now, now),
             )
         return network_id
 
