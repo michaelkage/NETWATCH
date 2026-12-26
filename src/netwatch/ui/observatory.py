@@ -231,7 +231,7 @@ class ObservatoryWindow(QMainWindow):
         side.addWidget(self.monitor_button)
         self.profile_label = self._label("BALANCED PROFILE", "eyebrow")
         side.addWidget(self.profile_label)
-        outer.addWidget(side)
+        outer.addWidget(sidebar)
 
         main = QWidget()
         main_layout = QVBoxLayout(main)
