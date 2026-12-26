@@ -34,7 +34,7 @@ def export_history(store: HistoryStore, target_id: str, destination: str | Path,
     if selected == "json":
         path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     else:
-        fields = ["target", "kind", "timestamp", "success", "latency_ms", "error", "details"]
+        fields = ["target", "kind", "timestamp", "success", "latency_ms", "error", "network_id", "details"]
         with path.open("w", newline="", encoding="utf-8-sig") as stream:
             writer = csv.DictWriter(stream, fieldnames=fields)
             writer.writeheader()
