@@ -100,7 +100,7 @@ class HistoryStore:
             raise ValueError("Device address fields are invalid.")
         if state not in {"Recently reachable", "Cached"}:
             raise ValueError("Unsupported neighbour-cache state.")
-        device_key = mac if mac else f"{network_id}:{ip}"
+        device_key = f"{network_id}:{mac}" if mac else f"{network_id}:{ip}"
         now = datetime.now(UTC).isoformat()
         with self._lock, self._db:
             self._db.execute(

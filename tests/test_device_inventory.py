@@ -52,3 +52,18 @@ def test_device_name_validation_and_unknown_device(tmp_path):
     else:
         raise AssertionError("Unknown device IDs must be rejected.")
     store.close()
+
+
+
+def test_same_device_is_remembered_separately_on_each_network(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3")
+    home = store.upsert_network_profile("Home")
+    office = store.upsert_network_profile("Office")
+    store.upsert_device(home, "192.168.1.20", "AA:BB:CC:DD:EE:FF", "Cached")
+    store.upsert_device(office, "10.0.0.20", "AA:BB:CC:DD:EE:FF", "Recently reachable")
+
+    assert len(store.devices_for_network(home)) == 1
+    assert len(store.devices_for_network(office)) == 1
+    assert store.devices_for_network(home)[0]["address"] == "192.168.1.20"
+    assert store.devices_for_network(office)[0]["address"] == "10.0.0.20"
+    store.close()
