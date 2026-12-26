@@ -9,7 +9,7 @@ The desktop launcher opens the Signal Observatory interface with Home, Devices, 
 - The Home page reports a confidence-aware connection health score using real HTTPS probe measurements.
 - HTTPS availability and ICMP response are shown separately. An ICMP failure alone is never treated as proof that the internet is offline.
 - Monitoring defaults to the Balanced profile (15-second checks); Battery Saver uses 60 seconds and Live uses 5 seconds. Two independent targets are checked with bounded concurrency.
-- Devices are listed from the operating system's neighbour cache only. Discovery is passive; it does not scan every address or log into the router. Cached devices are not guaranteed to be online.
+- Devices are discovered from the operating system's neighbour cache only. NETWATCH now remembers observed devices and user-assigned names in a separate local inventory per Wi-Fi SSID. Discovery is passive; it does not scan every address or log into the router. A fresh cache entry means recently seen, not guaranteed online. Identically named SSIDs are currently treated as the same profile.
 - History shows locally stored state-change events.
 - Data usage shows system network counters since boot and current interface throughput. These figures are not monthly totals and are not separated into Wi-Fi/mobile on every platform.
 - The speed-test screen is intentionally unavailable until a cancellable, data-aware speed-test backend exists.
@@ -74,7 +74,7 @@ Launch with `netwatch-tui`. The terminal edition is independent of the native An
 
 ## Native Rust probe runner
 
-The Rust workspace includes a native asynchronous CLI alongside the Python desktop/TUI and Kotlin Android applications. The Rust engine is not yet the desktop application's active probe backend.
+The Rust workspace includes a native asynchronous CLI alongside the Python desktop/TUI and Kotlin Android applications. Packaged desktop builds bundle the Rust CLI and use it as the active probe backend through a cancellable JSON Lines process bridge. Source checkouts without a built binary retain the Python compatibility engine.
 
 Build and run from the repository root with Rust stable:
 
@@ -110,15 +110,15 @@ pytest
 - ICMP reachability is displayed as a separate diagnostic. Some networks block ICMP.
 - Interface byte counters report traffic since system start. They are not an internet speed test.
 - Device discovery reads the operating system's neighbour cache. It can miss quiet devices and does not identify every device name.
-- Nearby Wi-Fi scanning, router-backed device inventory, per-network profiles, mobile-data separation, remote monitoring, cloud sync and a real speed test are not implemented in this desktop slice.
-- Android retains its existing native foreground service and battery-aware scheduling. Its interface has not yet been migrated to the new desktop product model.
+- Nearby Wi-Fi scanning, router-backed device inventory, separate histories for identically named SSIDs, mobile-data separation, remote monitoring, cloud sync and a real speed test are not implemented in this desktop slice.
+- Android retains its existing native foreground service and battery-aware scheduling. Its Compose interface now has Home, Devices, History and Settings sections with the Signal Observatory visual system; router device discovery is explicitly unavailable until a supported source exists.
 
 ## Architecture
 
 - `src/netwatch/core`: Python monitoring orchestration, settings, health scoring, alerts and SQLite history.
 - `src/netwatch/network`: probes, interface counters and passive neighbour-cache discovery.
 - `src/netwatch/ui`: Signal Observatory desktop interface.
-- `crates/netwatch-core`: platform-independent asynchronous Rust probe engine and statistics.
+- `crates/netwatch-core`: platform-independent asynchronous Rust probe engine and statistics; packaged desktop builds consume it through the JSON Lines CLI.
 - `android/`: native Kotlin + Jetpack Compose app and battery-aware foreground service.
 - `packaging/`: native installer definitions and build scripts.
 - `tests/`: deterministic tests without live network access.

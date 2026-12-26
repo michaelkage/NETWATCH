@@ -31,7 +31,7 @@ Status: active plan. Milestones marked "Implemented (desktop slice)" are limited
 - Device discovery reads the OS neighbour cache only.
 
 ### Rust (existing foundation)
-The Rust workspace already provides asynchronous TCP, DNS, HTTPS and ICMP probe providers, bounded concurrency, cancellation and rolling statistics. The desktop UI does not yet call into it. Do not claim a unified engine until a real FFI or process boundary and end-to-end tests exist.
+The Rust workspace provides asynchronous TCP, DNS, HTTPS and ICMP probe providers, bounded concurrency, cancellation and rolling statistics. Packaged desktop builds consume its CLI through a cancellable JSON Lines process boundary. Android continues to use native Kotlin providers for OS connectivity and power-state APIs; the Rust core is not yet linked into the Android app.
 
 ### Android (current)
 The native Kotlin service retains its validated-network callback, foreground-service lifecycle, staggered scheduling and power-aware cadence. Keep those properties while migrating the interface. Do not replace native connectivity and power-state APIs with polling.

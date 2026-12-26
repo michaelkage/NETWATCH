@@ -53,8 +53,6 @@ def test_device_name_validation_and_unknown_device(tmp_path):
         raise AssertionError("Unknown device IDs must be rejected.")
     store.close()
 
-
-
 def test_same_device_is_remembered_separately_on_each_network(tmp_path):
     store = HistoryStore(tmp_path / "history.sqlite3")
     home = store.upsert_network_profile("Home")

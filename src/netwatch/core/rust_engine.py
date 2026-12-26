@@ -127,8 +127,6 @@ class RustProcessEngine:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=1.0)
-        if process is not None and process.stdout is not None:
-            process.stdout.close()
 
     def _restart(self) -> None:
         with self._lock:

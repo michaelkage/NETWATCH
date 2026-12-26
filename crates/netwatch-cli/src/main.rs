@@ -133,7 +133,9 @@ fn render_dashboard(rows: &BTreeMap<String, TargetRow>, started: Instant, interv
 }
 
 fn emit_json(result: &netwatch_core::ProbeResult) {
-    println!(
+    let mut stdout = io::stdout().lock();
+    let _ = writeln!(
+        stdout,
         "{}",
         json!({
             "target": result.target,
@@ -144,6 +146,7 @@ fn emit_json(result: &netwatch_core::ProbeResult) {
             "error": result.error,
         })
     );
+    let _ = stdout.flush();
 }
 
 #[tokio::main]
