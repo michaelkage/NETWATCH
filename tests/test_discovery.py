@@ -1,4 +1,3 @@
-from netwatch.core import __name__ as _core_name  # noqa: F401
 from netwatch.network import discovery
 
 
