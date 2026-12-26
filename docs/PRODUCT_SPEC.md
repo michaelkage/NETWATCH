@@ -29,9 +29,9 @@ The score is a summary of measured connection quality, not a speed-test result.
 | Reliability | 40% | Successful checks / total checks | 0–100% directly |
 | Responsiveness | 25% | Mean response time | 100 at <=40 ms; 0 at >=500 ms; linear between |
 | Stability | 20% | Smoothed response-time variation | 100 at <=10 ms; 0 at >=200 ms; linear between |
-| Delivery | 15% | Successful checks / total checks | 100 minus packet-loss percentage |
+| Delivery | 15% | Independent packet-delivery measurement | 100 minus packet-loss percentage |
 
-Weights are renormalised over components that have valid measurements. Missing values are never silently converted to zero or 100.
+The desktop HTTPS check currently supplies reliability, responsiveness and stability. Delivery is omitted until an independent packet-delivery measurement is available; it must never reuse the same HTTPS success ratio. Weights are renormalised over components that have valid measurements. Missing values are never silently converted to zero or 100.
 
 Minimum evidence: three samples. Confidence is calculated as the lesser of 1 and sample_count / 20, multiplied by the sum of weights for available components. Confidence is displayed separately from the score.
 
