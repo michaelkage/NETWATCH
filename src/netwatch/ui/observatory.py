@@ -171,6 +171,8 @@ class ObservatoryWindow(QMainWindow):
         self.latest_icmp_result: ProbeResult | None = None
         self.previous_counters: tuple[int, int] | None = None
         self.previous_counter_time = time.monotonic()
+        self.last_network_refresh = 0.0
+        self.active_interface: str | None = None
         self.download_rate = 0.0
         self.upload_rate = 0.0
         self._build()
@@ -547,7 +549,8 @@ class ObservatoryWindow(QMainWindow):
                 availability=(snapshot.received / snapshot.sent) if snapshot.sent else None,
                 latency_ms=snapshot.average_ms,
                 jitter_ms=snapshot.jitter_ms,
-                packet_loss=(snapshot.loss_percent / 100.0) if snapshot.sent else None,
+                # HTTPS availability is not an independent packet-loss measurement.
+                packet_loss=None,
                 sample_count=snapshot.sent,
             ))
         else:
@@ -565,9 +568,13 @@ class ObservatoryWindow(QMainWindow):
         else:
             self.home_status.setText(f"Your connection is {health.band.value.lower()}.")
         self.home_explanation.setText(health.explanation)
-        snapshot = self.stats[next(
-            key for key, target in self.targets.items() if target.kind is ProbeKind.HTTP
-        )].snapshot()
+        http_target_id = next(
+            (key for key, target in self.targets.items() if target.kind is ProbeKind.HTTP),
+            None,
+        )
+        if http_target_id is None:
+            return
+        snapshot = self.stats[http_target_id].snapshot()
         self.metric_values["latency"].setText(
             f"{snapshot.average_ms:.0f}" if snapshot.average_ms is not None else "—"
         )
@@ -622,7 +629,13 @@ class ObservatoryWindow(QMainWindow):
             if hasattr(self, "data_download"):
                 self.data_download.setText(_format_bytes(counters.bytes_recv))
                 self.data_upload.setText(_format_bytes(counters.bytes_sent))
-            interface = default_interface_name()
+            now = time.monotonic()
+            if now - self.last_network_refresh >= 30.0 or self.active_interface is None:
+                self.active_interface = default_interface_name()
+                self.last_network_refresh = now
+                if hasattr(self, "wifi_name"):
+                    self.wifi_name.setText(_active_wifi_name() or "Wi-Fi name unavailable")
+            interface = self.active_interface
             if interface:
                 current = interface_counters(interface)
                 now = time.monotonic()
@@ -638,8 +651,6 @@ class ObservatoryWindow(QMainWindow):
                     )
                 if hasattr(self, "wifi_interface"):
                     self.wifi_interface.setText(f"Active interface: {interface}")
-            if hasattr(self, "wifi_name"):
-                self.wifi_name.setText(_active_wifi_name() or "Wi-Fi name unavailable")
         except (OSError, psutil.Error):
             if hasattr(self, "data_rate"):
                 self.data_rate.setText("Operating-system network counters are unavailable.")
