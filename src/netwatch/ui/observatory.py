@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from netwatch.core.alerts import AlertManager
 from netwatch.core.config import Settings
 from netwatch.core.engine import MonitoringEngine, MonitorTarget, ProbeKind, ProbeResult
 from netwatch.core.health import ConnectionMetrics, HealthBand, score_connection
@@ -159,7 +158,7 @@ class ObservatoryWindow(QMainWindow):
         self.setMinimumSize(900, 650)
         self.resize(1280, 850)
         self.store = HistoryStore(self.settings.path.parent / "history.sqlite3")
-        self.alerts = AlertManager()
+        self.previous_http_success: bool | None = None
         self.stats: dict[str, TargetStatistics] = defaultdict(lambda: TargetStatistics(window=30))
         self.targets: dict[str, MonitorTarget] = {}
         self.bridge = ResultBridge()
@@ -537,9 +536,15 @@ class ObservatoryWindow(QMainWindow):
         try:
             self.store.add_sample(result)
             if result.kind is ProbeKind.HTTP:
-                snapshot = stats.snapshot()
-                for alert in self.alerts.evaluate(result, snapshot.loss_percent):
-                    self.store.add_event(alert.severity, alert.category, alert.message, alert.target_id)
+                if self.previous_http_success is not None and self.previous_http_success != result.success:
+                    if result.success:
+                        message = "The HTTPS connection check responded again."
+                        severity = "info"
+                    else:
+                        message = "The HTTPS check endpoint stopped responding; a full internet outage is not confirmed."
+                        severity = "warning"
+                    self.store.add_event(severity, "internet_check", message, result.target_id)
+                self.previous_http_success = result.success
         except (OSError, sqlite3.Error, ValueError):
             pass
         if result.kind is ProbeKind.HTTP:
@@ -565,9 +570,15 @@ class ObservatoryWindow(QMainWindow):
         self.orb.set_health(health.score, health.band)
         if health.score is None:
             self.home_status.setText("Still learning your connection.")
+            self.home_explanation.setText(health.explanation)
+        elif self.latest_http_result is not None and not self.latest_http_result.success:
+            self.home_status.setText("Connection check needs attention.")
+            self.home_explanation.setText(
+                "The check endpoint did not respond. This alone does not prove your whole internet is offline."
+            )
         else:
             self.home_status.setText(f"Your connection is {health.band.value.lower()}.")
-        self.home_explanation.setText(health.explanation)
+            self.home_explanation.setText(health.explanation)
         http_target_id = next(
             (key for key, target in self.targets.items() if target.kind is ProbeKind.HTTP),
             None,
@@ -630,7 +641,7 @@ class ObservatoryWindow(QMainWindow):
                 self.data_download.setText(_format_bytes(counters.bytes_recv))
                 self.data_upload.setText(_format_bytes(counters.bytes_sent))
             now = time.monotonic()
-            if now - self.last_network_refresh >= 30.0 or self.active_interface is None:
+            if now - self.last_network_refresh >= 30.0:
                 self.active_interface = default_interface_name()
                 self.last_network_refresh = now
                 if hasattr(self, "wifi_name"):
