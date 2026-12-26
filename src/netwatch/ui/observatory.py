@@ -6,15 +6,16 @@ Platform-specific capabilities are shown only when the OS exposes them.
 from __future__ import annotations
 
 import platform
+import sqlite3
 import subprocess
 import time
 import uuid
-from collections import defaultdict, deque
-from datetime import UTC, datetime
+from collections import defaultdict
+from dataclasses import replace
 
 import psutil
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen, QPalette
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
@@ -44,6 +45,17 @@ LIGHT = {
     "danger": "#B54444", "success": "#237D65",
 }
 NAV_ITEMS = ("Home", "Devices", "Wi-Fi", "History", "Speed", "Data", "Settings")
+
+
+def _resolve_palette(theme: str) -> dict[str, str]:
+    if theme == "light":
+        return LIGHT
+    if theme == "dark":
+        return DARK
+    app = QApplication.instance()
+    if app and app.palette().color(QPalette.ColorRole.Window).lightness() > 128:
+        return LIGHT
+    return DARK
 
 
 class ResultBridge(QObject):
@@ -142,7 +154,7 @@ class ObservatoryWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.settings = Settings()
-        self.palette = LIGHT if self.settings.get("theme") == "light" else DARK
+        self.palette = _resolve_palette(str(self.settings.get("theme")))
         self.setWindowTitle("NETWATCH — Signal Observatory")
         self.setMinimumSize(900, 650)
         self.resize(1280, 850)
@@ -415,7 +427,8 @@ class ObservatoryWindow(QMainWindow):
         monitoring, monitoring_box = self._panel("Monitoring profile")
         self.profile_select = QComboBox()
         self.profile_select.addItems(["Battery Saver", "Balanced", "Live"])
-        self.profile_select.setCurrentText("Balanced")
+        profile_name = str(self.settings.get("monitoring_profile"))
+        self.profile_select.setCurrentText({"battery_saver": "Battery Saver", "balanced": "Balanced", "live": "Live"}.get(profile_name, "Balanced"))
         self.profile_select.currentTextChanged.connect(self.change_profile)
         monitoring_box.addWidget(self._label("Check frequency", "body"))
         monitoring_box.addWidget(self.profile_select)
@@ -509,6 +522,8 @@ class ObservatoryWindow(QMainWindow):
         self.home_explanation.setText("NETWATCH is collecting its first measurements.")
 
     def _handle_result(self, result: ProbeResult) -> None:
+        if result.target_id not in self.targets:
+            return
         stats = self.stats.get(result.target_id)
         if stats is None:
             return
@@ -523,7 +538,7 @@ class ObservatoryWindow(QMainWindow):
                 snapshot = stats.snapshot()
                 for alert in self.alerts.evaluate(result, snapshot.loss_percent):
                     self.store.add_event(alert.severity, alert.category, alert.message, alert.target_id)
-        except (OSError, ValueError):
+        except (OSError, sqlite3.Error, ValueError):
             pass
         if result.kind is ProbeKind.HTTP:
             self.latest_http_result = result
@@ -632,18 +647,27 @@ class ObservatoryWindow(QMainWindow):
     def change_theme(self, name: str) -> None:
         selected = name.lower()
         self.settings.set("theme", selected)
-        self.palette = LIGHT if selected == "light" else DARK
+        self.palette = _resolve_palette(selected)
         self._apply_theme()
         if hasattr(self, "orb"):
             self.orb.palette = self.palette
             self.orb.update()
 
     def change_profile(self, name: str) -> None:
+        profile = name.lower().replace(" ", "_")
         self.profile_label.setText(f"{name.upper()} PROFILE")
-        self.settings.set("monitoring_profile", name.lower().replace(" ", "_"))
+        self.settings.set("monitoring_profile", profile)
+        if self.running:
+            interval = {"battery_saver": 60.0, "balanced": 15.0, "live": 5.0}[profile]
+            for target_id, target in tuple(self.targets.items()):
+                self.engine.remove(target_id)
+                updated = replace(target, interval=interval)
+                self.targets[target_id] = updated
+                self.engine.add(updated)
+            self.connection_label.setText(f"Monitoring · {name}")
 
     def closeEvent(self, event) -> None:
         self.timer.stop()
-        self.engine.close(wait=False)
+        self.engine.close(wait=True)
         self.store.close()
         event.accept()
