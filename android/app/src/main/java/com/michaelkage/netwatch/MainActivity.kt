@@ -43,13 +43,13 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-private val Background = Color(0xFF07110E)
-private val Panel = Color(0xFF101D18)
-private val Accent = Color(0xFF00E69A)
-private val Muted = Color(0xFF8AA99A)
-private val Warning = Color(0xFFFFB86B)
-private val Border = Color(0xFF234338)
-private val Cyan = Color(0xFF73DCE8)
+private val Background = Color(0xFF0B1016)
+private val Panel = Color(0xFF121B24)
+private val Accent = Color(0xFF55C4EE)
+private val Muted = Color(0xFF91A3B2)
+private val Warning = Color(0xFFE6AD68)
+private val Border = Color(0xFF293B49)
+private val Cyan = Color(0xFF82D5EE)
 
 private data class TargetStatus(val success: Boolean, val latency: Double?, val error: String?, val timestamp: Long)
 
@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Background) {
                     var input by remember { mutableStateOf("") }
                     var historyFilter by remember { mutableStateOf("ALL") }
+                    var selectedSection by remember { mutableStateOf("Home") }
                     val filteredHistory = historyRows.filter { historyFilter == "ALL" || it.host == historyFilter }
                     val latencyPoints = filteredHistory.filter { it.success && it.latency != null }.take(20).reversed()
                     Column(
@@ -173,13 +174,26 @@ class MainActivity : ComponentActivity() {
                             }
                             Column(Modifier.weight(1f)) {
                                 Text("NETWATCH", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-                                Text("NETWORK COMMAND CENTRE", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+                                Text("SIGNAL OBSERVATORY", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
                             }
                             Surface(shape = RoundedCornerShape(50), color = if (running) Accent.copy(alpha = 0.13f) else Panel) {
                                 Text(if (running) "LIVE" else "STANDBY", color = if (running) Accent else Muted,
                                     fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
                             }
                         }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("Home", "Devices", "History", "Settings").forEach { section ->
+                                FilterChip(
+                                    selected = selectedSection == section,
+                                    onClick = { selectedSection = section },
+                                    label = { Text(section) }
+                                )
+                            }
+                        }
+                        if (selectedSection == "Home") {
                         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).border(1.dp, Border, RoundedCornerShape(24.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (running) "LIVE MONITOR" else "STANDBY", color = Muted, fontSize = 11.sp)
                             Spacer(Modifier.height(12.dp))
@@ -275,6 +289,8 @@ class MainActivity : ComponentActivity() {
                                     color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
                             }
                         }
+                        }
+                        if (selectedSection == "Settings") {
                         Column(
                             Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -360,6 +376,8 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        }
+                        if (selectedSection == "History") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Icon(Icons.Rounded.History, contentDescription = null, tint = Accent, modifier = Modifier.size(17.dp))
@@ -435,6 +453,27 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Text("History is stored locally on this device (latest 50 samples shown).", color = Muted, fontSize = 10.sp)
+                        }
+                        if (selectedSection == "Devices") {
+                            Column(
+                                Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp))
+                                    .border(1.dp, Border, RoundedCornerShape(18.dp)).padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Wifi, contentDescription = null, tint = Accent, modifier = Modifier.size(25.dp))
+                                Text("YOUR NETWORK", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (networkValidated) "Android confirms that this network has internet access."
+                                    else "Android has not confirmed an active internet connection.",
+                                    color = if (networkValidated) Accent else Warning,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "A complete list of devices connected to your router is not exposed by Android to ordinary apps. NETWATCH will not pretend to know which devices are online or run a hidden network scan. Router-backed discovery is a separate capability still being developed.",
+                                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                                )
+                            }
+                        }
                         Text("ANDROID • EARLY ACCESS", color = Muted, fontSize = 9.sp)
                     }
                 }
