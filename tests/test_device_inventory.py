@@ -125,3 +125,10 @@ def test_first_bssid_reuses_existing_ssid_only_profile(tmp_path):
     assert identified == legacy
     assert store.upsert_network_profile("Home Wi-Fi", "AA:BB:CC:DD:EE:FF") == legacy
     store.close()
+
+
+def test_missing_bssid_reuses_only_unambiguous_known_access_point(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3")
+    identified = store.upsert_network_profile("Home Wi-Fi", "AA:BB:CC:DD:EE:FF")
+    assert store.upsert_network_profile("Home Wi-Fi") == identified
+    store.close()

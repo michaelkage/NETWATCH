@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                 intent.getLongExtra(MonitorService.EXTRA_TIMESTAMP, System.currentTimeMillis())
             )
             historyCount = intent.getLongExtra(MonitorService.EXTRA_HISTORY_COUNT, historyCount)
-            status = if (!networkValidated) "INTERNET UNAVAILABLE • PROBES PAUSED" else "${results.values.count { it.success }} / ${targets.size} TARGETS RESPONDING"
+            status = if (!networkValidated) "INTERNET UNAVAILABLE • CHECKS PAUSED" else "${results.values.count { it.success }} / ${targets.size} CHECKS RESPONDING"
             loadHistory()
         }
     }
@@ -229,9 +229,9 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Metric("CHECKS", targets.mapNotNull { ProbeTarget.parse(it)?.protocol }.distinct().joinToString(" / ").ifEmpty { "NONE" })
-                            Metric("CHECK RATE", "${intervalSeconds}s")
-                            Metric("POWER MODE", when { intervalSeconds >= 60 -> "ECO"; intervalSeconds >= 30 -> "BALANCED"; else -> "FAST" })
+                            Metric("CHECKS", "${targets.size} saved")
+                            Metric("FREQUENCY", "${intervalSeconds}s")
+                            Metric("POWER", when { intervalSeconds >= 60 -> "ECO"; intervalSeconds >= 30 -> "BALANCED"; else -> "FAST" })
                         }
                         Row(
                             Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(12.dp),
@@ -282,8 +282,8 @@ class MainActivity : ComponentActivity() {
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Target failure alerts", color = Color.White, fontSize = 12.sp)
-                                    Text("Notify when a target first becomes unreachable", color = Muted, fontSize = 9.sp)
+                                    Text("Connection failure alerts", color = Color.White, fontSize = 12.sp)
+                                    Text("Notify when a saved check first stops responding", color = Muted, fontSize = 9.sp)
                                 }
                                 Switch(checked = failureAlerts, onCheckedChange = {
                                     failureAlerts = it
@@ -292,8 +292,8 @@ class MainActivity : ComponentActivity() {
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("High latency alerts", color = Color.White, fontSize = 12.sp)
-                                    Text("Notify when successful probe latency crosses the threshold", color = Muted, fontSize = 9.sp)
+                                    Text("Slow response alerts", color = Color.White, fontSize = 12.sp)
+                                    Text("Notify when response time rises above the limit", color = Muted, fontSize = 9.sp)
                                 }
                                 Switch(checked = latencyAlerts, onCheckedChange = {
                                     latencyAlerts = it
@@ -343,7 +343,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("MONITORED TARGETS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("SAVED CHECKS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Text("${targets.size} CONFIGURED", color = Muted, fontSize = 9.sp)
                         }
                         targets.forEach { host ->
@@ -417,7 +417,7 @@ class MainActivity : ComponentActivity() {
                                 val minLatency = latencyPoints.minOf { it.latency!! }
                                 val maxLatency = latencyPoints.maxOf { it.latency!! }
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(12.dp)) {
-                                    Text("LATENCY TREND • ${latencyPoints.size} SUCCESSFUL PROBES", color = Muted, fontSize = 9.sp)
+                                    Text("RESPONSE TIME TREND • ${latencyPoints.size} CHECKS", color = Muted, fontSize = 9.sp)
                                     Canvas(Modifier.fillMaxWidth().height(76.dp)) {
                                         val range = (maxLatency - minLatency).coerceAtLeast(1.0)
                                         val points = latencyPoints.mapIndexed { index, sample ->

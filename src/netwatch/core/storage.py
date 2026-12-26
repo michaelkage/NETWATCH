@@ -99,6 +99,13 @@ class HistoryStore:
         now = datetime.now(UTC).isoformat()
         with self._lock, self._db:
             network_id = legacy_id
+            if not identity:
+                known = self._db.execute(
+                    "SELECT network_id FROM network_profiles WHERE network_name=? ORDER BY last_seen DESC LIMIT 2",
+                    (name,),
+                ).fetchall()
+                if len(known) == 1:
+                    network_id = str(known[0][0])
             if identity:
                 row = self._db.execute(
                     "SELECT network_id FROM network_profiles WHERE network_name=? AND network_identity=?",

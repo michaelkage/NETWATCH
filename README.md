@@ -118,7 +118,7 @@ pytest
 - `src/netwatch/core`: Python monitoring orchestration, settings, health scoring, alerts and SQLite history.
 - `src/netwatch/network`: probes, interface counters and passive neighbour-cache discovery.
 - `src/netwatch/ui`: Signal Observatory desktop interface.
-- `crates/netwatch-core`: platform-independent asynchronous Rust probe engine and statistics; packaged desktop builds consume it through the JSON Lines CLI.
+- `crates/netwatch-core`: platform-independent asynchronous Rust probe engine and statistics; packaged desktop builds consume it through the JSON Lines CLI, while Android uses `crates/netwatch-android-ffi` for TCP and HTTPS through JNI.
 - `android/`: native Kotlin + Jetpack Compose app and battery-aware foreground service.
 - `packaging/`: native installer definitions and build scripts.
 - `tests/`: deterministic tests without live network access.
