@@ -12,8 +12,8 @@ import shutil
 import subprocess
 import sys
 import threading
-from dataclasses import replace
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -59,6 +59,12 @@ def rust_target_argument(target: MonitorTarget) -> str:
             raise ValueError("The Rust engine supports HTTPS checks only; use the Python fallback for HTTP URLs.")
         return url
     raise ValueError(f"Unsupported monitoring type: {target.kind}")
+
+
+def rust_result_key(target: MonitorTarget) -> str:
+    """Return the canonical target string emitted by the Rust CLI."""
+    argument = rust_target_argument(target)
+    return argument.removeprefix("tcp://") if target.kind is ProbeKind.TCP else argument
 
 
 class RustProcessEngine:
@@ -140,7 +146,8 @@ class RustProcessEngine:
             if len(intervals) != 1:
                 logger.error("Rust engine requires a shared interval across targets; current profile has %s", intervals)
                 return
-            wire_targets = {rust_target_argument(target): target for target in enabled}
+            target_arguments = [(rust_target_argument(target), target) for target in enabled]
+            wire_targets = {rust_result_key(target): target for target in enabled}
             timeout_ms = max(100, int(max(target.timeout for target in enabled) * 1000))
             command = [
                 str(self._binary),
@@ -150,8 +157,8 @@ class RustProcessEngine:
                 "--timeout-ms", str(timeout_ms),
                 "--concurrency", str(self._max_workers),
             ]
-            for wire_target in wire_targets:
-                command.extend(["--target", wire_target])
+            for target_argument, _target in target_arguments:
+                command.extend(["--target", target_argument])
             try:
                 process = subprocess.Popen(
                     command,

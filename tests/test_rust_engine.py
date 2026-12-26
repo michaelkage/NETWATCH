@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 
 from netwatch.core.engine import MonitorTarget, ProbeKind
-from netwatch.core.rust_engine import RustProcessEngine, rust_target_argument
+from netwatch.core.rust_engine import RustProcessEngine, rust_result_key, rust_target_argument
 
 
 def test_rust_target_arguments_cover_supported_probe_types():
@@ -44,3 +44,30 @@ def test_rust_bridge_rejects_non_https_http_targets():
         pass
     else:
         raise AssertionError("The Rust engine must not silently upgrade plain HTTP.")
+
+
+
+def test_rust_bridge_matches_tcp_cli_display_format(tmp_path):
+    target = MonitorTarget.create(
+        "127.0.0.1", kind=ProbeKind.TCP, port=8443
+    )
+    received = []
+    engine = RustProcessEngine(received.append, tmp_path / "netwatch-rs")
+    argument = rust_target_argument(target)
+    result_key = rust_result_key(target)
+    assert argument == "tcp://127.0.0.1:8443"
+    assert result_key == "127.0.0.1:8443"
+    payload = {
+        "target": result_key,
+        "protocol": "tcp",
+        "timestamp_ms": 1_700_000_000_000,
+        "success": True,
+        "latency_ms": 1.2,
+        "error": None,
+    }
+    engine._read_results_from_line(json.dumps(payload), {result_key: target})
+    assert len(received) == 1
+    assert received[0].target_id == target.target_id
+    assert received[0].kind is ProbeKind.TCP
+    assert received[0].success is True
+    engine.close()
