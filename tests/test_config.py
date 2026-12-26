@@ -42,7 +42,7 @@ def test_malformed_values_fall_back_to_safe_defaults(tmp_path):
     assert settings.get("max_concurrent_probes") == 8
     assert settings.get("minimize_to_tray") is False
     assert settings.get("selected_interface") is None
-    assert settings.get("theme") == "dark"
+    assert settings.get("theme") == "system"
 
 
 
@@ -66,3 +66,15 @@ def test_invalid_update_settings_fall_back_to_defaults(tmp_path):
     settings = Settings(path)
     assert settings.get("check_for_updates") is True
     assert settings.get("last_update_check") == 0.0
+
+
+
+def test_monitoring_profile_defaults_and_validation(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = Settings(path)
+    assert settings.get("monitoring_profile") == "balanced"
+    settings.set("monitoring_profile", "live")
+    loaded = Settings(path)
+    assert loaded.get("monitoring_profile") == "live"
+    path.write_text(json.dumps({"monitoring_profile": "turbo"}))
+    assert Settings(path).get("monitoring_profile") == "balanced"
