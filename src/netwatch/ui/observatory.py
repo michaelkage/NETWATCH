@@ -6,6 +6,7 @@ Platform-specific capabilities are shown only when the OS exposes them.
 from __future__ import annotations
 
 import platform
+import re
 import sqlite3
 import subprocess
 import time
@@ -56,6 +57,7 @@ LIGHT = {
     "danger": "#B54444", "success": "#237D65",
 }
 NAV_ITEMS = ("Home", "Devices", "Wi-Fi", "History", "Speed", "Data", "Settings")
+_MAC = re.compile(r"(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
 
 
 def _resolve_palette(theme: str) -> dict[str, str]:
