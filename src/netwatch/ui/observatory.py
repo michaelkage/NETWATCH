@@ -143,7 +143,7 @@ def _active_wifi_info() -> tuple[str | None, str | None]:
                 key, separator, value = line.strip().partition(":")
                 if not separator:
                     continue
-                if key.lower() == "ssid":
+                if key.strip().lower() == "ssid":
                     name = value.strip() or name
                 elif key.lower().startswith("bssid"):
                     match = _MAC.search(value)
